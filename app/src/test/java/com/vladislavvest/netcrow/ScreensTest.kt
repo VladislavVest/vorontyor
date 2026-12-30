@@ -42,7 +42,9 @@ class ScreensTest {
     private var joined: Boolean? = null
     private var net: () -> Link = { Link.NONE }
 
+    private var dbm: Int? = null
     private val fake = object : Phone {
+        override fun signal() = dbm
         override fun look() = seen
         override fun setWifi(on: Boolean): Boolean { seen = seen.copy(wifiOn = on, wifiConnected = on); return true }
         override fun sites() = Check(net())
@@ -368,6 +370,7 @@ class ScreensTest {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }; speeds = mutableListOf(1.0, 30.0)
         launch(); await("Интернет есть"); shot("96_home_buttons"); press("Интернет тормозит"); await("Подойди к коробочке"); shot("96_slow_near"); press("Готово, я рядом"); await("Стало быстрее!"); shot("96_slow_done")
         press("Спасибо"); await("Интернет есть"); speeds = mutableListOf(1.0, 1.0); press("Интернет тормозит"); await("Подойди к коробочке"); press("Готово, я рядом"); await("Выключим и включим"); press("Не могу"); await("Быстрее пока не стало"); shot("96_slow_bad"); assertTrue(!has("Открыть Яндекс"))
+        press("Где вайфай ловит лучше"); assertEquals(WifiActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component!!.className)
     }
 
     /** «Читать всё само»: каждый новый экран один раз, без касаний. */
@@ -407,9 +410,17 @@ class ScreensTest {
         title("Готово! Отдавай телефон"); title("Вайфай: готово"); title("Обновления: пропущено"); title("Ворон на первом экране: пропущено"); shot("96_ready", a.get(), whole = true)
         tap("К ворону"); assertTrue(a.get().isFinishing)
         val st = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle(); assertTrue(texts(st.get()).contains("Осталось 2 шага. Чинить я буду и без них, но с ними смогу больше.")); shot("96_settings", st.get(), whole = true)
-        // настройку прошли заново: старые поля не затирают новое
-        views(st.get().window.decorView).filterIsInstance<Button>().first { it.text == "Пройти настройку заново" }.performClick(); st.pause(); Engine.prefs.helperPhone = "+71111111111"; st.resume(); st.pause()
-        assertEquals("+71111111111", Engine.prefs.helperPhone)
+        fun row(t: String) = views(st.get().window.decorView).filterIsInstance<Button>().first { it.text.startsWith(t) }
+        assertEquals("Кто поможет\nИра\n+70000000000", row("Кто поможет").text.toString()); assertEquals("Провайдер\n88000000000\nДоговор: 12345", row("Провайдер").text.toString())
+        assertTrue("пароль под точками", texts(st.get()).none { "Pass12345" in it || "Word12345" in it }); assertTrue(row("Вайфай").text.contains("Dom\nПароль: ••••"))
+        row("Показать пароли").performClick(); idle(); assertTrue(row("Вайфай").text.contains("Pass12345") && row("Запасной").text.contains("Word12345"))
+        // касание строки: сразу её правка, поля уже заполнены, а потом обратно
+        while (shadowOf(ctx).nextStartedActivity != null) Unit
+        row("Кто поможет").performClick(); val go = shadowOf(st.get()).nextStartedActivity; st.pause()
+        val e = Robolectric.buildActivity(PrepareActivity::class.java, go).setup(); idle()
+        val f = views(e.get().window.decorView).filterIsInstance<EditText>(); assertEquals(listOf("Ира", "+70000000000"), f.map { it.text.toString() }); shot("96_only", e.get()); f[1].setText("+71111111111")
+        fun hit(t: String) { views(e.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == t }.performClick(); idle() }
+        hit("Запомнить"); hit("Готово"); assertTrue(e.get().isFinishing); st.resume(); idle(); assertTrue(row("Кто поможет").text.contains("+71111111111")); shot("96_settings2", st.get(), whole = true)
         while (shadowOf(ctx).nextStartedActivity != null) Unit
         launch(); assertNull("само больше не выскакивает", shadowOf(c.get()).nextStartedActivity)
     }
@@ -625,16 +636,31 @@ class ScreensTest {
         assertEquals(240, (first + List(120) { t.next() }).size)
     }
 
-    @Test fun settingsAreSaved() {
-        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
-        val e = views(s.get().window.decorView).filterIsInstance<EditText>()
-        listOf("Ира", "+70000000000", "01", "88000000000", "12345").forEachIndexed { i, x -> e[i].setText(x) }
-        assertTrue(texts(s.get()).contains("Каждый месяц 1-го числа."))
-        assertEquals("Введите имя", e[0].hint)
-        idle(); shot("30_settings", s.get(), whole = true)
-        s.pause()
-        assertEquals("Ира", Engine.prefs.helper); assertEquals(1, Engine.payment.day); assertEquals("12345", Engine.prefs.contract)
+    @Test fun settingsShowWhatIsTyped() {
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle()
+        assertEquals("пусто, так и сказано", 5, texts(s.get()).count { it.endsWith("\nне вписано") }); assertTrue(texts(s.get()).none { it.contains("Показать пароли") }); shot("30_settings", s.get(), whole = true)
+        val e = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "HOME")).setup(); idle()
+        views(e.get().window.decorView).filterIsInstance<EditText>()[1].setText("01"); views(e.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Запомнить" }.performClick(); idle()
+        assertEquals(1, Engine.payment.day); assertTrue(texts(e.get()).any { it.contains("Каждый месяц 1-го числа.") })
         assertTrue(shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm != null)
+    }
+
+    /** «Мой вайфай»: сигнал меняется на ходу, пароль только по кнопке, без вайфая и без вписанного говорим честно. */
+    @Test fun myWifi() {
+        fun wait1() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); dbm = -52
+        val a = Robolectric.buildActivity(WifiActivity::class.java).setup(); wait1()
+        fun see(t: String) = assertTrue("$t: ${texts(a.get())}", texts(a.get()).any { it.contains(t) })
+        fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == t }.performClick(); idle() }
+        see("Сигнал сильный"); see("Не вписано"); assertTrue(texts(a.get()).none { it == "Показать пароль" })
+        dbm = -78; wait1(); see("Сигнал слабый"); see("-78 дБм"); dbm = -88; wait1(); see("еле ловит"); dbm = null; wait1(); see("телефон не сказал")
+        while (shadowOf(ctx).nextStartedActivity != null) Unit
+        tap("Вписать"); assertEquals("PASS", shadowOf(a.get()).nextStartedActivity.getStringExtra(PrepareActivity.ONLY))
+        a.pause(); Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; dbm = -65; a.resume(); wait1()
+        see("Dom"); see("Сигнал хороший"); assertTrue(texts(a.get()).none { "Pass12345" in it }); tap("Показать пароль"); see("Pass12345"); see("Сигнал хороший"); shot("98_wifi", a.get(), whole = true)
+        tap("Скрыть пароль"); assertTrue(texts(a.get()).none { "Pass12345" in it })
+        seen = Seen(wifiOn = true); wait1(); see("Телефон не на вайфае"); shot("98_nowifi", a.get(), whole = true)
+        assertEquals(listOf(4, 4, 3, 3, 2, 2, 1), listOf(-30, -60, -61, -70, -71, -80, -81).map { Signal.of(it).bars })
     }
 
     @Test fun pictures() {

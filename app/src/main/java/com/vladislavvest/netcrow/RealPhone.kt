@@ -118,6 +118,12 @@ class RealPhone(private val ctx: Context) : Phone {
         return try { wifi.enableNetwork(n, false); if (!look().wifiConnected) wifi.reconnect(); true } catch (_: Exception) { null }
     }
 
+    /** Имя сети без местоположения не дают, а силу сигнала дают. */
+    @Suppress("DEPRECATION")
+    override fun signal(): Int? = try {
+        if (wifiNet() == null) null else wifi.connectionInfo?.rssi?.takeIf { it in -120..-1 }
+    } catch (_: Exception) { null }
+
     override fun ownVpn(): String {
         OwnVpn.result = null
         return try {

@@ -119,6 +119,9 @@ class PrepareActivity : Activity() {
         }
     }
 
+    /** Открыли из настроек поправить что-то одно. null = идём по всем шагам. */
+    private val only get() = intent.getStringExtra(ONLY)
+
     private val now get() = Setup.items().getOrNull(at)
 
     override fun onCreate(state: Bundle?) {
@@ -126,7 +129,7 @@ class PrepareActivity : Activity() {
         Engine.start(this)
         Sounds.init(this)
         Reader.init(this)
-        at = state?.getInt("at", -1) ?: -1
+        at = state?.getInt("at", -1) ?: Setup.items().indexOfFirst { it.name == only }
         build()
     }
 
@@ -149,7 +152,7 @@ class PrepareActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = goBack()
 
-    private fun goBack() { if (busy) return; if (at < 0) later() else turn(at - 1) }
+    private fun goBack() { if (busy) return; if (only != null) finish() else if (at < 0) later() else turn(at - 1) }
 
     private fun turn(to: Int) { at = to; said = ""; good = false; build() }
 
@@ -199,7 +202,7 @@ class PrepareActivity : Activity() {
             add("К ворону", true) { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() }
         } else {
             col.addView(card)
-            text("Шаг ${at + 1} из ${all.size}", 18f, true, 0)
+            if (only == null) text("Шаг ${at + 1} из ${all.size}", 18f, true, 0)
             text(part.item.title, 28f, true, 2)
             text(part.why, 21f, true)
             text(part.how)
@@ -209,7 +212,8 @@ class PrepareActivity : Activity() {
             }
             if (said.isNotEmpty()) text(if (busy) said else (if (good) "Готово: " else "Пока нет: ") + said, 20f, true, 12)
             add(part.button, !good, part.go)
-            add(if (good) "Дальше" else "Пропустить", good) {
+            if (only != null) add(if (good) "Готово" else "Не менять", good, ::finish)
+            else add(if (good) "Дальше" else "Пропустить", good) {
                 if (!good && Setup.state(this, part.item) != Setup.State.DONE) Setup.mark(part.item, Setup.State.SKIPPED)
                 turn(at + 1)
             }
@@ -247,6 +251,8 @@ class PrepareActivity : Activity() {
             runOnUiThread { done(ok, if (ok) "вайфай я включаю сам" else "телефон не дал. Когда понадобится, попрошу включить вайфай руками и покажу как") }
         }
     }
+
+    companion object { const val ONLY = "only" }
 
     private fun typed(n: Int) = edits[n].text.toString().trim()
 

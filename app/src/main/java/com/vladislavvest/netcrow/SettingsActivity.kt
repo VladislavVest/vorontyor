@@ -6,11 +6,10 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -19,11 +18,6 @@ import android.widget.Toast
 class SettingsActivity : Activity() {
     private lateinit var look: Look
     private lateinit var col: LinearLayout
-    private lateinit var helper: EditText
-    private lateinit var helperPhone: EditText
-    private lateinit var payDay: EditText
-    private lateinit var ispPhone: EditText
-    private lateinit var contract: EditText
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -32,18 +26,24 @@ class SettingsActivity : Activity() {
         build()
     }
 
-    /** Настройку прошли заново: поля здесь старые, а сохранять их поверх новых нельзя. */
     private var stale = false
+    /** Пароли от вайфая видно. */
+    private var shown = false
+    private lateinit var scroll: android.widget.ScrollView
 
+    /** Правка на отдельном экране: вернулись, показываем новое. */
     override fun onResume() {
         super.onResume()
-        if (stale) { stale = false; build() }
+        if (stale) { stale = false; rebuild() }
     }
 
-    override fun onPause() {
-        if (!stale) save()
-        super.onPause()
+    private fun open(i: Setup.Item?) {
+        stale = true
+        startActivity(Intent(this, PrepareActivity::class.java).apply { if (i != null) putExtra(PrepareActivity.ONLY, i.name) })
     }
+
+    /** То же место экрана, а не начало. */
+    private fun rebuild() { val y = scroll.scrollY; build(); scroll.post { scroll.scrollTo(0, y) } }
 
     private fun build() {
         val p = Engine.prefs
@@ -59,45 +59,38 @@ class SettingsActivity : Activity() {
             }, full(6))
         })
 
+        col.addView(card("Что вписано").apply {
+            hint("Коснись строчки, чтобы посмотреть или поправить.")
+            fun row(name: String, i: Setup.Item, vararg v: String) {
+                val all = v.filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { "не вписано" }
+                addView(button(look, SpannableString("$name\n$all").apply { setSpan(RelativeSizeSpan(.8f), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }, false) { open(i) }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }, full(8))
+            }
+            fun wifi(n: String, w: String) = if (n.isEmpty()) emptyArray() else arrayOf(n, "Пароль: " + if (w.isEmpty()) "без пароля" else if (shown) w else "•".repeat(8))
+            row("Кто поможет", Setup.Item.FRIEND, p.helper, p.helperPhone)
+            row("Провайдер", Setup.Item.HOME, p.ispPhone, if (p.contract.isEmpty()) "" else "Договор: ${p.contract}")
+            row("Оплата интернета", Setup.Item.HOME, Engine.payment.day.let { if (it > 0) payWords("$it") else "" })
+            row("Вайфай", Setup.Item.PASS, *wifi(p.wifiName, p.wifiPass))
+            row("Запасной вайфай", Setup.Item.SPARE, *wifi(p.spareName, p.sparePass))
+            if (p.wifiPass.isNotEmpty() && p.wifiName.isNotEmpty() || p.sparePass.isNotEmpty() && p.spareName.isNotEmpty())
+                addView(button(look, if (shown) "Скрыть пароли" else "Показать пароли", false) { shown = !shown; rebuild() }, full(8))
+        }, full(12))
+
+        col.addView(button(look, "Мой вайфай: пароль и сигнал", false) { stale = true; startActivity(Intent(this, WifiActivity::class.java)) }, full(12))
+
         col.addView(card("Что настроено").apply {
-            val all = Setup.items().map { it to Setup.state(this@SettingsActivity, it) }
+            val typed = listOf(Setup.Item.FRIEND, Setup.Item.HOME, Setup.Item.PASS, Setup.Item.SPARE)
+            val all = Setup.items().filter { it !in typed }.map { it to Setup.state(this@SettingsActivity, it) }
             val left = all.count { it.second != Setup.State.DONE }
             hint(if (left == 0) "Всё настроено." else "Осталось ${count(left.toLong(), "шаг", "шага", "шагов")}. Чинить я буду и без них, но с ними смогу больше.")
             for ((i, st) in all) addView(label(look, 19f, st == Setup.State.DONE).apply { text = "${i.title}: ${st.word}"; gravity = Gravity.START }, full(6))
-            addView(button(look, if (all.none { it.second == Setup.State.DONE }) "Настроить по шагам" else "Пройти настройку заново", false) {
-                save(); stale = true
-                startActivity(Intent(this@SettingsActivity, PrepareActivity::class.java))
-            }, full(12))
-        }, full(12))
-
-        col.addView(card("Кого звать на помощь").apply {
-            helper = field("Имя", p.helper, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, "Введите имя")
-            helperPhone = field("Телефон (например, 8 900 000-00-00)", p.helperPhone, InputType.TYPE_CLASS_PHONE)
-            hint("Ворон только готовит сообщение и набирает номер. Отправить и позвонить человек нажимает сам.")
-        }, full(12))
-
-        col.addView(card("Домашний интернет").apply {
-            payDay = field("Какого числа платить (например, 5)", Engine.payment.day.takeIf { it > 0 }?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER)
-            val meant = label(look, 18f, true).apply { gravity = Gravity.START }
-            addView(meant, full(6))
-            fun explain() { meant.text = payWords(payDay.text.toString()) }
-            payDay.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) = explain()
-            })
-            explain()
-            ispPhone = field("Телефон провайдера (8 800 000-00-00)", p.ispPhone, InputType.TYPE_CLASS_PHONE)
-            contract = field("Номер договора (есть в квитанции)", p.contract, InputType.TYPE_CLASS_TEXT)
-            hint("Накануне оплаты ворон один раз напомнит. Мобильный интернет оплачивается отдельно, сюда его не надо.")
+            addView(button(look, if (p.prepared) "Пройти настройку заново" else "Настроить по шагам", false) { open(null) }, full(12))
         }, full(12))
 
         col.addView(card("Как выглядит").apply {
             for (t in Theme.entries) addView(
                 button(look, t.title, t == p.theme) {
-                    save()
                     p.theme = t
-                    build()
+                    rebuild()
                 },
                 full(8),
             )
@@ -149,21 +142,7 @@ class SettingsActivity : Activity() {
             addView(button(look, "Ворон ошибся", false, ::wrong), full(8))
             hint("Скопирую записи о проверках и открою наш чат в Телеграме, там их надо вставить. Имён, телефонов и номера договора в записях нет. Старые записи удаляются сами через 30 дней.")
         }, full(20))
-        page(look, col, backBar(look) { finish() })
-    }
-
-    private fun save() {
-        val p = Engine.prefs
-        p.helper = helper.text.toString()
-        p.helperPhone = helperPhone.text.toString()
-        p.ispPhone = ispPhone.text.toString()
-        p.contract = contract.text.toString()
-        val day = payDay.text.toString().toIntOrNull()?.takeIf { it in 1..31 } ?: 0
-        if (day != Engine.payment.day) {
-            Engine.payment.day = day
-            if (day > 0) PayReminder.channel(this)
-            PayReminder.schedule(this)
-        }
+        scroll = page(look, col, backBar(look) { finish() })
     }
 
     private fun wrong() {
@@ -189,12 +168,6 @@ class SettingsActivity : Activity() {
 
     private fun LinearLayout.hint(s: String) = addView(label(look, 17f).apply { text = s; gravity = Gravity.START; alpha = .85f }, full(8))
 
-    private fun LinearLayout.field(name: String, value: String, type: Int, empty: String = ""): EditText {
-        addView(label(look, 17f).apply { text = name; gravity = Gravity.START }, full(10))
-        val e = input(look, name, value, type, empty)
-        addView(e, full(4))
-        return e
-    }
 }
 
 /** Сразу показываем, как поняли: и «1», и «01» это первое число. */

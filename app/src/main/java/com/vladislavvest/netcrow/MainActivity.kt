@@ -424,6 +424,8 @@ class MainActivity : Activity() {
             if (o.spare == true) add(OWN, false) { Engine.main(true) }
             if (o.one) add(ONE, false) { Engine.one() }
             if (o.one && !o.tell) add(SLOW, false) { Engine.slow() }
+            // медленно и по вайфаю: пусть найдёт место, где ловит лучше
+            if (o.still && o.tell && Engine.phone!!.look().wifiConnected) add("Где вайфай ловит лучше", false) { startActivity(Intent(this, WifiActivity::class.java)) }
             if (o.wifi) add("Починить вайфай", false) { Engine.repair(wifi = true) }
             if (o.tell) add(callName(), false) { writeTo(o.sms) }
             if (Update.offer(p)) add("Обновить ворона", false) { updatePage() }
