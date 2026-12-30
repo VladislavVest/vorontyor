@@ -129,6 +129,9 @@ object Engine {
     /** Интернет есть, не открывается что-то одно. */
     fun one() = work { it.one() }
 
+    /** Интернет есть, но тормозит. */
+    fun slow() = work { it.slow() }
+
     private var tape: Tape? = null
     private var job: ((Doctor) -> Outcome)? = null
     private var markBefore: String? = null

@@ -8,7 +8,14 @@ enum class Act { YES, NO, THIRD, AUTO }
 
 enum class Open { CLOCK, AIRPLANE, WIFI, WIFI_LIST, VPN, DNS, PORTAL, MOBILE }
 
-enum class Ask { CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, MONEY, MOBILE }
+enum class Ask { CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
+
+/** С этой скорости, в мегабитах, видео идёт без остановок, а ниже второй и страницы открываются еле-еле. */
+const val FAST = 8.0
+const val WEAK = 1.5
+
+/** «3,4 Мбит» для помощника. */
+fun mbit(v: Double) = (if (v < 10) "%.1f".format(java.util.Locale.ROOT, v).replace('.', ',') else "${Math.round(v)}") + " Мбит"
 
 /** Одно действие на один экран. next = надпись на кнопке, которая ведёт к следующему. */
 data class Tip(val text: String, val pic: Pic? = null, val next: String = "Готово, дальше")
@@ -260,12 +267,91 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         return if (opened(Ask.ONE_AFTER_REBOOT, site, "С возвращением!", "Телефон перезагрузился, интернет есть. ")) fine("Помогла перезагрузка.") else sorry(site)
     }
 
-    private fun oneVpn(): Boolean {
+    /** Интернет есть, но еле тянет. Меряем, и если медленно, после каждого шага меряем снова. */
+    fun slow(): Outcome {
+        face.work(Pic.SEARCH, "Проверяю интернет…", "Это недолго, я быстро.", 9_000)
+        if (check(3_000).link == Link.NONE) return run()
+        val s = phone.look()
+        if (!s.wifiConnected) {
+            val a = face.ask(
+                Question(
+                    Ask.SLOW_MOBILE, Pic.ASK, "Сейчас интернет мобильный", "Чтобы измерить скорость, я потрачу немного гигабайт с телефона: не больше 30 мегабайт, это как одно короткое видео. Можно?",
+                    yes = "Да, измерь", no = "Нет, не надо",
+                ),
+            ) { false }
+            if (a == Act.NO) return Outcome(true, "Хорошо, не буду", "Включи вайфай, если он рядом, и спроси меня снова: там это бесплатно.", helper = false, still = true)
+        }
+        val first = measure() ?: return Outcome(true, "Измерить не вышло", "Интернет есть, но сайты, по которым я меряю скорость, не ответили. Попробуй ещё раз чуть позже.", helper = false, still = true)
+        if (first >= FAST) return Outcome(
+            true, "Интернет быстрый!", "Видео пойдёт без остановок. Тормозит что-то одно? Тогда дело в самом сайте или программе, коснись кнопки ниже.",
+            "Интернет быстрый: ${mbit(first)}.", helper = false, tell = true, one = true,
+        )
+        var last = first
+        var found: String? = null
+        /** Измерить после шага. true = теперь быстрый. */
+        fun better(why: String): Boolean {
+            if (check(12_000).link == Link.NONE) return false
+            last = measure() ?: return false
+            if (last >= FAST) found = why
+            return last >= FAST
+        }
+        fun done() = Outcome(
+            true, "Стало быстрее!", "$found\n\nТеперь видео пойдёт без остановок.",
+            fit("Интернет тормозил: было ${mbit(first)}, стало ${mbit(last)}.", emptyList()), helper = false, tell = true,
+        )
+        if (phone.look().vpn && oneVpn("${verdict(first)} Часто тормозит именно VPN. ")) {
+            did += VPN_OFF
+            if (better("Тормозил VPN, ${if (byHand) "мы его выключили" else "я его выключил"}. $NO_VPN")) return done()
+        }
+        if (phone.look().wifiConnected) {
+            val a = face.ask(
+                Question(
+                    Ask.SLOW_NEAR, Pic.BOX, "Подойди к коробочке", "${verdict(last)}\n\nВайфай слабеет за стенами. Возьми телефон, подойди к коробочке с рожками и встань рядом. Я измерю ещё раз.",
+                    yes = "Готово, я рядом", no = "Не могу",
+                ),
+            ) { false }
+            if (a == Act.YES) {
+                if (better("Рядом с коробочкой интернет быстрый, а дальше он слабеет. Сиди поближе к ней.")) return done()
+                if (reboot()) {
+                    boot()
+                    if (better("Коробочка с рожками устала. Мы её выключили и включили, и помогло.")) return done()
+                }
+            }
+        } else {
+            val a = face.ask(
+                Question(
+                    Ask.SLOW_WINDOW, Pic.ASK, "Подойди к окну", "${verdict(last)}\n\nУ окна телефон лучше ловит сеть. Встань там, и я измерю ещё раз.",
+                    yes = "Готово, я у окна", no = "Не могу",
+                ),
+            ) { false }
+            if (a == Act.YES && better("У окна связь лучше, там интернет быстрый.")) return done()
+        }
+        if (check(3_000).link == Link.NONE) return run()
+        val up = last >= first * 1.5
+        val isp = routerDone
+        return Outcome(
+            true, if (up) "Стало быстрее, но не совсем" else "Быстрее пока не стало",
+            (listOf(verdict(last)) + (if (!isp) emptyList() else listOf("Похоже, дело в провайдере. Скажи ему так: «$SLOW_SAY».")) + if (VPN_OFF in did) listOf("VPN я оставил выключенным. $NO_VPN") else emptyList()).joinToString("\n\n"),
+            fit("Интернет медленный: ${mbit(first)}${if (last == first) "" else ", потом ${mbit(last)}"}.", emptyList()),
+            helper = false, tell = true, isp = isp, say = if (isp) SLOW_SAY else "", still = true,
+        )
+    }
+
+    private fun verdict(v: Double) = if (v >= FAST) "Интернет быстрый, видео пойдёт." else if (v >= WEAK) "Интернет медленный, видео будет зависать." else "Интернет еле живой: даже страницы открываются долго."
+
+    private fun measure(): Double? {
+        face.work(Pic.SEARCH, "Меряю скорость…", "Несколько секунд, ничего не трогай.", 9_000)
+        val v = phone.speed()
+        face.note("Скорость: ${v.mbit?.let(::mbit) ?: "не измерили"} (${v.why})")
+        return v.mbit
+    }
+
+    private fun oneVpn(why: String = "Некоторые сайты и программы не открываются, пока он включён. "): Boolean {
         vpnAsked = true
         val a = face.ask(
             Question(
                 Ask.VPN, Pic.ASK, "Можно выключить VPN?",
-                "Некоторые сайты и программы не открываются, пока он включён. $NO_FEAR\n\n$VPN_WINDOW",
+                "$why$NO_FEAR\n\n$VPN_WINDOW",
                 yes = "Да, выключи", no = "Нет, оставь",
             ),
         ) { !phone.look().vpn }
@@ -652,6 +738,23 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     }
 
     private fun router(): Outcome? {
+        if (routerDone || !reboot()) return null
+        boot()
+        after(REBOOT)?.let { return it }
+        if (red) {
+            red = face.ask(
+                Question(Ask.RED_AGAIN, Pic.LAMP, "Красная лампочка ещё горит?", "Подойди к коробочке и посмотри ещё раз. Это важно для мастера.", yes = "Да, горит", no = "Нет, не горит"),
+            ) { alive() } == Act.YES
+            if (alive()) return after(REBOOT)
+        }
+        return null
+    }
+
+    private var routerAsked = false
+
+    private fun reboot(): Boolean {
+        if (routerAsked) return false
+        routerAsked = true
         val a = face.ask(
             Question(
                 Ask.ROUTER, Pic.UNPLUG, "Выключим и включим",
@@ -666,18 +769,10 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
                 ),
             ),
         ) { false }
-        if (a != Act.YES) return null
+        if (a != Act.YES) return false
         routerDone = true
         did += "Роутер перезагрузили."
-        boot()
-        after(REBOOT)?.let { return it }
-        if (red) {
-            red = face.ask(
-                Question(Ask.RED_AGAIN, Pic.LAMP, "Красная лампочка ещё горит?", "Подойди к коробочке и посмотри ещё раз. Это важно для мастера.", yes = "Да, горит", no = "Нет, не горит"),
-            ) { alive() } == Act.YES
-            if (alive()) return after(REBOOT)
-        }
-        return null
+        return true
     }
 
     private fun boot() {
@@ -915,6 +1010,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         const val VPN_OFF = "VPN выключили."
         const val REBOOT = "Коробочка с рожками зависла. Мы её выключили и включили, и помогло."
         const val HUNG = "Вайфай завис. Я его перезапустил."
+        const val SLOW_SAY = "Интернет очень медленный, роутер перезагружали"
         const val SPARE = "Запасной не помог."
         const val CALL = "Надо звонить провайдеру."
         const val NO_VPN = "То, что открывалось через него, пока не откроется."

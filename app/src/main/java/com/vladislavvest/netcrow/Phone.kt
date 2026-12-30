@@ -58,6 +58,9 @@ fun hello(s: Seen, net: Boolean?): Hello {
 
 data class Check(val link: Link, val slow: Boolean = false, val why: String = "")
 
+/** Скорость в мегабитах, null = измерить не вышло. Человеку цифры не показываем, они для помощника. */
+data class Speed(val mbit: Double?, val why: String = "")
+
 enum class Consent { YES, NO, REFUSED_BY_PHONE }
 
 /** Телефон глазами ворона. В тестах вместо него поддельный. */
@@ -77,6 +80,8 @@ interface Phone {
     fun sites(): Check
     /** Есть ли интернет именно через вайфай, даже если телефон ушёл на мобильный. До 5 секунд, null = не понять. */
     fun wifiAlive(): Boolean? = null
+    /** Качаем немного и смотрим, как быстро идёт: до 12 секунд и 10 мегабайт. */
+    fun speed(): Speed = Speed(null)
     /** Верны ли часы: спрашиваем точное время, до 3 секунд. true = сбиты. */
     fun findClock(): Boolean = false
     /** То же, но сразу, по уже известному точному времени. */

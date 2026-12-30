@@ -150,6 +150,44 @@ class RealPhone(private val ctx: Context) : Phone {
         return if (wifiNet() == net) false else null
     }
 
+    /**
+     * Первый файл Selectel выложил именно для проверки скорости. Медленным может быть и он сам, поэтому плохой результат
+     * сверяем со вторым источником и верим лучшему.
+     */
+    override fun speed(): Speed {
+        val a = pull("https://speedtest.selectel.ru/10MB")
+        val b = if (a != null && a >= FAST) null else pull("https://mirror.yandex.ru/debian/ls-lR.gz", 5_000_000)
+        val why = "selectel ${a?.let(::mbit) ?: "нет ответа"}" + if (a != null && a >= FAST) "" else ", yandex ${b?.let(::mbit) ?: "нет ответа"}"
+        return Speed(listOfNotNull(a, b).maxOrNull(), why)
+    }
+
+    internal fun pull(url: String, max: Int = 10_000_000): Double? {
+        var got = 0L; var first = 0L; var mid = 0L; var midAt = 0L
+        fun rate(bytes: Long, from: Long) = bytes * 8 / 1e6 / ((System.nanoTime() - from) / 1e9).coerceAtLeast(.05)
+        fun result() = if (got < 32_000 && (first == 0L || System.nanoTime() - first < 2_000_000_000)) null
+            // начало всегда медленное, поэтому если качали долго, его не считаем
+            else if (midAt > 0 && System.nanoTime() - midAt > 1_000_000_000) rate(got - mid, midAt) else rate(got, first)
+        return try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 4_000; c.readTimeout = 3_000; c.useCaches = false
+            c.setRequestProperty("Accept-Encoding", "identity")
+            try {
+                if (c.responseCode != 200) return null
+                c.inputStream.use { s ->
+                    val b = ByteArray(32 * 1024)
+                    first = System.nanoTime()
+                    while (got < max && System.nanoTime() - first < 5_000_000_000) {
+                        val n = s.read(b)
+                        if (n < 0) break
+                        got += n
+                        if (midAt == 0L && System.nanoTime() - first > 700_000_000) { mid = got; midAt = System.nanoTime() }
+                    }
+                    result()
+                }
+            } finally { c.disconnect() }
+        } catch (_: Exception) { if (first > 0 && got > 0) result() else null }
+    }
+
     /** Точное время минус время с включения телефона: дальше верное время считается само. */
     @Volatile private var real: Long? = null
     /** Сайты, чей сертификат телефон счёл просроченным или ещё не начавшимся. */

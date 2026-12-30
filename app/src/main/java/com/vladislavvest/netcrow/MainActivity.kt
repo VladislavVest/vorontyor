@@ -393,6 +393,7 @@ class MainActivity : Activity() {
         if (h.fine) {
             add("Открыть Яндекс", true) { yandex() }
             add(ONE, false) { Engine.one() }
+            add(SLOW, false) { Engine.slow() }
             // одна кнопка починки, а не две похожие
             if (Engine.prefs.askMain > 0) add(OWN, false) { Engine.main(true) } else add("Починить", false) { Engine.repair() }
             if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
@@ -400,6 +401,7 @@ class MainActivity : Activity() {
         }
         if (h.wifi) add("Починить вайфай", true) { Engine.repair(wifi = true) }
         add(if (h.wifi) "Проверить интернет" else "Починить", !h.wifi) { Engine.repair() }
+        if (h.wifi) add(SLOW, false) { Engine.slow() }
         if (h.wifi && Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
     }
 
@@ -416,6 +418,7 @@ class MainActivity : Activity() {
             add(if (o.still) "Понятно" else "Спасибо", o.still) { Engine.home() }
             if (o.spare == true) add(OWN, false) { Engine.main(true) }
             if (o.one) add(ONE, false) { Engine.one() }
+            if (o.one && !o.tell) add(SLOW, false) { Engine.slow() }
             if (o.wifi) add("Починить вайфай", false) { Engine.repair(wifi = true) }
             if (o.tell) add(callName(), false) { writeTo(o.sms) }
         }
@@ -653,6 +656,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val ASK_VPN = 7
+        const val SLOW = "Интернет тормозит"
         const val OWN = "Починить свой вайфай"
         const val ONE = "Не открывается что-то одно"
     }

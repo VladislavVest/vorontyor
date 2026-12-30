@@ -25,7 +25,7 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
 
     fun on(a: Ask, f: World.() -> Act) = apply { human[a] = f }
     fun after(ms: Long, f: World.() -> Unit) { later += (t + ms) to f }
-    private fun mom(x: String) = assertFalse("слово «роутер» на экране мамы: $x", x.replace(Regex("«Интернета нет.*?»"), "").contains("роутер", true))
+    private fun mom(x: String) = assertFalse("слово «роутер» на экране мамы: $x", x.replace(Regex("«Интернет.*?»"), "").contains("роутер", true))
 
     override fun look() = s
     override fun setWifi(on: Boolean): Boolean {
@@ -37,6 +37,9 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     }
     override fun sites(): Check { sleep(1_000); return Check(net(), slow) }
     override fun router() = true
+    /** Замеры по очереди, последний повторяется. */
+    var speeds = mutableListOf<Double?>(null)
+    override fun speed(): Speed { sleep(6_000); return Speed(if (speeds.size > 1) speeds.removeAt(0) else speeds[0]) }
     var saved: Pair<String, String>? = null
     var joins = false
     var spare: Pair<String, String>? = null
@@ -92,8 +95,8 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     override fun overdue() = overdue
     override fun paid() { paid = true; overdue = null }
 
-    fun run(wifi: Boolean = false, one: Boolean = false): Outcome {
-        val o = Doctor(this, this, this).let { if (one) it.one() else it.run(wifi) }
+    fun run(wifi: Boolean = false, one: Boolean = false, slow: Boolean = false): Outcome {
+        val o = Doctor(this, this, this).let { if (slow) it.slow() else if (one) it.one() else it.run(wifi) }
         mom(o.title + o.body)
         assertTrue("СМС длиннее 70: ${o.sms}", o.sms.length <= 70)
         if (!o.ok) assertTrue("нет текста СМС", o.sms.isNotEmpty())
@@ -369,6 +372,24 @@ class DoctorTest {
         assertEquals(31, BackHome.next(t(12), false).dayOfMonth)
     }
 
+    @Test fun slowInternet() {
+        fun w(vararg v: Double?, s: Seen = home) = World(s) { Link.FULL }.apply { speeds = v.toMutableList() }
+        assertTrue(w(54.4).run(slow = true).let { it.title == "Интернет быстрый!" && it.sms == "Интернет быстрый: 54 Мбит." })
+        assertTrue("не ответили, значит, не «медленный»", w(null).run(slow = true).let { it.title == "Измерить не вышло" && !it.tell })
+        val vpn = w(0.8, 30.0, s = home.copy(vpnId = "7")).on(Ask.VPN) { Act.YES }
+        assertTrue(vpn.run(slow = true).let { it.body.contains("Тормозил VPN, я его выключил") && it.sms.startsWith("Интернет тормозил: было 0,8 Мбит, стало 30 Мбит.") })
+        val near = w(3.0, 20.0).on(Ask.SLOW_NEAR) { Act.YES }
+        assertTrue(near.run(slow = true).body.contains("Рядом с коробочкой"))
+        val box = w(3.0, 3.1, 60.0).on(Ask.SLOW_NEAR) { Act.YES }.on(Ask.ROUTER) { Act.YES }
+        assertTrue(box.run(slow = true).let { it.title == "Стало быстрее!" && it.body.contains("помогло") })
+        val bad = w(3.0, 3.1, 2.9).on(Ask.SLOW_NEAR) { Act.YES }.on(Ask.ROUTER) { Act.YES }.run(slow = true)
+        assertTrue(bad.isp && bad.still && bad.ok && bad.body.contains("провайдер")); assertEquals("Интернет медленный: 3,0 Мбит, потом 2,9 Мбит. Роутер перезагрузили.", bad.sms)
+        val m = Seen(sim = true, mobileData = true, mobileConnected = true, mobileChecked = true)
+        val no = w(3.0, s = m).on(Ask.SLOW_MOBILE) { Act.NO }; no.run(slow = true); assertEquals("без спроса не тратим", 1, no.speeds.size); assertTrue(no.t < 6_000)
+        assertTrue(w(3.0, 9.0, s = m).on(Ask.SLOW_MOBILE) { Act.YES }.on(Ask.SLOW_WINDOW) { Act.YES }.run(slow = true).body.contains("У окна"))
+        assertTrue("интернета нет совсем: чиним", World(Seen()) { full(s.wifiConnected) }.run(slow = true).body.contains("Вайфай был выключен"))
+    }
+
     @Test fun payPage() {
         val w = World(dead.copy(portal = true)) { full(s.wifiChecked) }.on(Ask.PORTAL) { s = home; Act.AUTO }
         w.wifiAllowed = false // чтобы перезапуск вайфая не сбросил страницу
@@ -444,6 +465,7 @@ class DoctorTest {
             w.wifiAllowed = b(); w.wifiJoins = b(); w.vpnDrops = b(); w.slow = b()
             w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0; if (r.nextInt(3) == 0) w.saved = "Dom" to "Pass12345"; w.joins = b()
             if (w.saved != null && b()) { w.spare = "Dva" to "Word12345"; w.on = b(); if (con) w.s = w.s.copy(wifiId = "1"); w.mainNet = if (b()) dead else null; w.spareNet = if (b()) dead else if (b()) home else null }
+            val slow = r.nextInt(6) == 0; if (slow) { if (b()) w.net = { Link.FULL }; w.speeds = MutableList(4) { listOf(null, .5, 3.0, 30.0)[r.nextInt(4)] } }
             val one = r.nextInt(5) == 0; if (one && b()) w.net = { Link.FULL }
             for (a in Ask.entries) w.on(a) {
                 when (a) {
@@ -467,7 +489,7 @@ class DoctorTest {
                 }
             }
             val before = w.s.wifiOn
-            val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w).main(b()).also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
+            val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w).main(b()).also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one, slow = slow) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
             if (o.isp) assertTrue(Ask.ROUTER in w.asked)
             // сами выключили вайфай и не вернули: только если мобильный от этого заработал
             if (before && !w.s.wifiOn && w.wifiAllowed) assertTrue(o.body.contains("Вайфай я пока выключил"))

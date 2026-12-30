@@ -38,6 +38,7 @@ class ScreensTest {
     private lateinit var c: ActivityController<MainActivity>
     private var seen = Seen()
     private var known = false
+    private var speeds = mutableListOf<Double?>(null)
     private var joined: Boolean? = null
     private var net: () -> Link = { Link.NONE }
 
@@ -48,6 +49,7 @@ class ScreensTest {
         override fun router() = true
         override fun wifiAlive() = if (seen.wifiConnected) net() == Link.FULL else null
         override fun ownVpn() = "ok"
+        override fun speed() = Speed(if (speeds.size > 1) speeds.removeAt(0) else speeds[0])
         override fun homeWifi(spare: Boolean) = if (known) (if (spare) "Dva" else "Dom") to "Pass12345" else null
         override fun join(spare: Boolean): Boolean { joined = spare; seen = seen.copy(wifiConnected = true, wifiChecked = net() == Link.FULL, wifiId = "j$spare"); return true }
     }
@@ -337,6 +339,36 @@ class ScreensTest {
         c.resume(); idle(); assertEquals(0, nm.size()); assertTrue(has("Я подключил запасной")); assertTrue(has("Починить свой вайфай")); shot("97_spare_done", whole = true)
     }
     private fun full(b: Boolean) = if (b) Link.FULL else Link.NONE
+
+    /** Настоящий замер на сервере с известной скоростью: 3 мегабита, быстрый и мёртвый. */
+    @Test fun measuresSpeed() {
+        val srv = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                val x = try { srv.accept() } catch (_: Exception) { return@thread }
+                kotlin.concurrent.thread(isDaemon = true) {
+                    try {
+                        x.use {
+                            val r = x.getInputStream().bufferedReader(); val path = r.readLine(); while (r.readLine().isNotEmpty()) Unit
+                            val o = x.getOutputStream()
+                            o.write("HTTP/1.1 ${if ("/no" in path) "403 No" else "200 OK"}\r\nConnection: close\r\n\r\n".toByteArray())
+                            if ("/slow" in path) repeat(400) { o.write(ByteArray(18_750)); o.flush(); Thread.sleep(50) } else if ("/fast" in path) repeat(400) { o.write(ByteArray(100_000)) }
+                        }
+                    } catch (_: Exception) { }
+                }
+            }
+        }
+        srv.use {
+            val p = RealPhone(ctx); val u = "http://127.0.0.1:${srv.localPort}"
+            assertEquals(2.9, p.pull("$u/slow")!!, .4); assertTrue(p.pull("$u/fast")!! > 50); assertNull(p.pull("$u/no")); assertNull(p.pull("http://127.0.0.1:1/x"))
+        }
+    }
+
+    @Test fun slowOnScreen() {
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }; speeds = mutableListOf(1.0, 30.0)
+        launch(); await("Интернет есть"); shot("96_home_buttons"); press("Интернет тормозит"); await("Подойди к коробочке"); shot("96_slow_near"); press("Готово, я рядом"); await("Стало быстрее!"); shot("96_slow_done")
+        press("Спасибо"); await("Интернет есть"); speeds = mutableListOf(1.0, 1.0); press("Интернет тормозит"); await("Подойди к коробочке"); press("Готово, я рядом"); await("Выключим и включим"); press("Не могу"); await("Быстрее пока не стало"); shot("96_slow_bad"); assertTrue(!has("Открыть Яндекс"))
+    }
 
     /** «Читать всё само»: каждый новый экран один раз, без касаний. */
     @Test fun readsByItself() {
