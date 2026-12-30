@@ -282,13 +282,29 @@ class ScreensTest {
         launch()
         for ((id, q) in all) {
             Engine.show(Stage.Asking(q, Engine.now())); idle()
-            shot("90_${id.ordinal}_0")
-            for (i in 1 until q.steps.size) { assertTrue(has("Шаг $i из ${q.steps.size}")); press(q.steps[i - 1].next); if (id == Ask.ROUTER || id == Ask.PLUG) shot("90_${id.ordinal}_$i") }
-            if (q.steps.size > 1) { press("Шаг назад"); assertTrue(has("Шаг ${q.steps.size - 1} из")); press(q.steps[q.steps.size - 2].next) }
+            val last = maxOf(q.steps.size - 1, 0)
+            for (i in 0..last) {
+                if (last > 0) assertTrue(has("Шаг ${i + 1} из ${q.steps.size}"))
+                shot("90_${id.ordinal}_$i"); answersFit("$id, шаг ${i + 1}", q.steps.getOrNull(i)?.text ?: q.body)
+                if (i < last) press(q.steps[i].next)
+            }
+            if (last > 0) { press("Шаг назад"); assertTrue(has("Шаг $last из")); if (q.yes == null) press(q.steps[last - 1].next) else while (Engine.page > 0) press("Шаг назад") }
             if (q.help != null) {
                 press("Не получается"); assertTrue(has(q.help!!.take(20))); shot("90_${id.ordinal}_help")
                 q.open?.let { assertTrue(texts().contains(it.first)) }; press("Шаг назад"); assertTrue(has(q.title))
             }
+        }
+    }
+
+    /** Экран кончается вопросом, значит, под ним «Да…» и «Нет…», по одному. А двух отказов рядом не бывает нигде. */
+    private fun answersFit(where: String, text: String) {
+        val names = views(c.get().window.decorView).filterIsInstance<Button>().filter { it.isShown }.map { it.text.toString() } - setOf("Шаг назад", "Подсказки", "Прочитать вслух")
+        assertEquals("$where: $names", names.distinct(), names)
+        val no = names.filter { it.startsWith("Не") }
+        assertTrue("$where: похожие кнопки $no", no.size <= 1)
+        if (text.trim().endsWith("?")) {
+            assertEquals("$where: $names", 1, names.count { it.startsWith("Да") }); assertEquals("$where: $names", 1, no.size)
+            assertTrue("$where: лишнее в $names", names.size <= if ("Вообще ничего не горит" in names) 3 else 2)
         }
     }
 
@@ -313,9 +329,9 @@ class ScreensTest {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
         fun boots(n: Int) = android.provider.Settings.Global.putInt(ctx.contentResolver, "boot_count", n)
         boots(4); launch(); await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?")
-        press("Сайт"); await("Загрузим сайт заново"); press("Нет, дальше"); press("Не открывается"); await("Перезагрузим телефон"); shot("99_reboot")
+        press("Сайт"); await("Загрузим сайт заново"); press("Нет, не открылось"); press("Нет, не открылось"); await("Перезагрузим телефон"); shot("99_reboot")
         boots(5); Engine.load(ctx); launch(); await("С возвращением!"); await("Телефон перезагрузился"); Thread.sleep(700) // прошлая починка успевает заметить, что её остановили
-        press("Не открывается"); await("Телефон в порядке"); shot("99_sorry"); press("Написать другу"); press("Открыть сообщение")
+        press("Нет, не открылось"); await("Телефон в порядке"); shot("99_sorry"); press("Написать другу"); press("Открыть сообщение")
         assertTrue(shadowOf(c.get()).nextStartedActivity.let { it.getStringExtra("sms_body") ?: "" }.contains("Телефон перезагрузили"))
     }
 
@@ -335,10 +351,10 @@ class ScreensTest {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
         launch(); await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?"); shot("98_back")
         press("Сайт"); await("Загрузим сайт заново"); press("Шаг назад"); await("Что не открывается?")
-        press("Программа"); await("Закроем и откроем"); press("Готово, дальше"); press("Не открывается"); await("Перезагрузим телефон")
+        press("Программа"); await("Закроем и откроем"); press("Готово, дальше"); press("Нет, не открылось"); await("Перезагрузим телефон")
         press("Шаг назад"); await("Закроем и откроем"); assertTrue("вернулись на последний шаг", has("Шаг 2 из 2"))
         assertEquals("перезагрузки не ждём", null, Engine.prefs.p.getString("reboot", null))
-        press("Не открывается"); await("Перезагрузим телефон"); press("Не хочу"); await("Телефон в порядке")
+        press("Нет, не открылось"); await("Перезагрузим телефон"); press("Не хочу"); await("Телефон в порядке")
         press("Шаг назад"); await("Перезагрузим телефон"); press("Шаг назад"); await("Шаг 1 из 2"); press("Шаг назад"); await("Закроем и откроем")
         press("Шаг назад"); press("Шаг назад"); await("Что не открывается?"); press("Шаг назад"); await("Интернет есть")
         // вайфай ворон перезапустил один раз, сколько ни возвращайся
@@ -347,7 +363,7 @@ class ScreensTest {
         Engine.phone = object : Phone by fake { override fun setWifi(on: Boolean): Boolean { wifi++; return fake.setWifi(on) } }
         press("Починить"); await("Мы сейчас дома?", 90); assertEquals(2, wifi)
         press("Да"); await("Горит красная лампочка?"); press("Шаг назад"); await("Мы сейчас дома?"); assertEquals(2, wifi)
-        press("Да"); await("Горит красная лампочка?"); press("Нет"); await("Выключим и включим")
+        press("Да"); await("Горит красная лампочка?"); press("Нет, красной нет"); await("Выключим и включим")
         @Suppress("DEPRECATION") c.get().onBackPressed(); await("Горит красная лампочка?")
         Engine.home()
     }

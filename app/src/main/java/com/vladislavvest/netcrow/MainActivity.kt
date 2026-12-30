@@ -271,13 +271,16 @@ class MainActivity : Activity() {
         say(q.title, now?.text ?: q.body)
         if (n > 1) { step.text = "Шаг ${page + 1} из $n"; step.visibility = View.VISIBLE }
         val shade = q.pic == Pic.SHADE_WIFI || q.pic == Pic.SHADE_PLANE || q.pic == Pic.SHADE_MOBILE
-        if (!last) add(now!!.next, true) { turn(page + 1) }
+        // на вопрос «помогло?» ровно два ответа, и «нет» само ведёт дальше
+        if (!last && q.early) add(q.yes!!, true) { Engine.answer(Act.YES) }
+        if (!last) add(now!!.next, !q.early) { turn(page + 1) }
         // под шторкой кнопка настроек только путает: она ждёт на запасном экране
         if (last && !shade) q.open?.let { (name, what) -> add(name, true) { open(what) } }
-        if (last || q.early) q.yes?.let { add(it, last && q.open == null) { Engine.answer(Act.YES) } }
+        if (last) q.yes?.let { add(it, q.open == null) { Engine.answer(Act.YES) } }
+        if (q.help != null && last == (q.yes == null)) add(cant, false) { turn(Engine.HELP) }
+        // «Не могу» и «Не хочу» нужны на каждом шаге, а «Нет, не открылось» только под самим вопросом
+        if (q.no != null && (last && q.no != cant || q.help == null && !q.early)) add(q.no, false) { Engine.answer(Act.NO) }
         if (last) q.third?.let { add(it, false) { Engine.answer(Act.THIRD) } }
-        if (q.help != null) add(cant, false) { turn(Engine.HELP) }
-        if (q.no != null && (q.help == null || q.no != cant)) add(q.no, false) { Engine.answer(Act.NO) }
     }
 
     /** Что наверху: на главном шестерёнка, дальше «Шаг назад». Пока ворон работает сам, полоска пустая. */
