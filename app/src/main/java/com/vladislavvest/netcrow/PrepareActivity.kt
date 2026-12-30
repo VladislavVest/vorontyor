@@ -79,7 +79,7 @@ class PrepareActivity : Activity() {
             text("Телефон готов", 28f, true, 0)
             for ((k, v) in results) text("$k: $v")
             val p = Engine.prefs
-            if (p.helperPhone.isEmpty()) text("Не вписан телефон помощника. Это в настройках, раздел «Кого звать на помощь».")
+            if (p.helperPhone.isEmpty()) text("Не вписан телефон друга, который поможет. Это в настройках, раздел «Кого звать на помощь».")
             if (p.ispPhone.isEmpty()) text("Не вписан телефон провайдера, это раздел «Домашний интернет».")
             text("Перенеси значок ворона на первый экран, чтобы его было видно сразу. И один раз вместе коснитесь «Починить», чтобы было не страшно.")
             col.addView(button(look, "Готово", true) { finish() }, full(14))

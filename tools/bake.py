@@ -50,7 +50,7 @@ o.save(f"{res}/drawable-nodpi/icon_fg.webp", quality=92)
 # картинки к шагам: второй лист, тоже 4 на 2
 if len(sys.argv) > 6:
     im = Image.open(sys.argv[6]).convert("RGB")
-    steps = {"box": (0,0,435,405), "red": (0,440,435,870), "cable": (440,440,885,870), "light": (900,425,1300,870), "bill": (1340,440,1774,870)}
+    steps = {"box": (0,0,435,405), "lamps": (440,0,887,405), "red": (0,440,435,870), "cable": (440,440,885,870), "light": (900,425,1300,870), "bill": (1340,440,1774,870)}
     for n, b in steps.items(): save(n, cut(im.crop(b), n == "light"), True)
     # вилка: два кадра одного размера и на одном месте, чтобы ворон не прыгал
     save("unplug", cut(im.crop((897,21,1327,401))), False)

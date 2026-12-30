@@ -122,12 +122,8 @@ class SettingsActivity : Activity() {
             addView(label(look, 19f).apply { text = "${getString(R.string.app_name)} $v\nVestimo Studio" }, full(4))
             addView(button(look, "Поддержать автора", false) { link("https://boosty.to/vestimo/donate") }, full(10))
             addView(button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") }, full(8))
-            addView(label(look, 19f, true).apply { text = "Что чинил ворон"; gravity = Gravity.START }, full(18))
-            hint("Записи о каждой починке. Пригодятся, если ворон ошибся: скопируй и пришли нам.")
-            addView(button(look, "Скопировать записи", false) {
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Журнал", Engine.report()))
-                Toast.makeText(this@SettingsActivity, "Скопировано", Toast.LENGTH_LONG).show()
-            }, full(8))
+            addView(button(look, "Ворон ошибся", false, ::wrong), full(8))
+            hint("Скопирую записи о проверках и открою наш чат в Телеграме, там их надо вставить. Имён, телефонов и номера договора в записях нет. Старые записи удаляются сами через 30 дней.")
         }, full(20))
         page(look, col)
     }
@@ -155,6 +151,12 @@ class SettingsActivity : Activity() {
             if (day > 0) PayReminder.channel(this)
             PayReminder.schedule(this)
         }
+    }
+
+    private fun wrong() {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Записи ворона", Engine.report()))
+        Toast.makeText(this, "Записи скопированы, вставь их в чат", Toast.LENGTH_LONG).show()
+        link("https://t.me/vestimo_studio")
     }
 
     private fun link(url: String) = try {

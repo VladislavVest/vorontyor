@@ -10,6 +10,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -22,7 +25,6 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.util.Locale
 import kotlin.concurrent.thread
 
 /** Одна фраза и одна большая кнопка. Окно только показывает то, что решил Engine. */
@@ -134,7 +136,7 @@ class MainActivity : Activity() {
         stage = FrameLayout(this).apply {
             if (look.glow != 0) background = GradientDrawable().apply {
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(125).toFloat()
+                gradientRadius = dp(112).toFloat()
                 colors = intArrayOf(look.glow, look.glow and 0xFFFFFF)
             }
             clipChildren = false
@@ -238,6 +240,7 @@ class MainActivity : Activity() {
             q.open?.let { (name, what) -> add(name, true) { open(what) } }
             add("Вернуться назад", false) { turn(0) }
             add("Всё равно не получается", false) { Engine.answer(Act.NO) }
+            words(q)
             return
         }
         val n = q.steps.size
@@ -256,6 +259,19 @@ class MainActivity : Activity() {
         if (q.help != null) add(cant, false) { turn(Engine.HELP) }
         if (q.no != null && (q.help == null || q.no != cant)) add(q.no, false) { Engine.answer(Act.NO) }
         if (page > 0) add("Шаг назад", false) { turn(page - 1) }
+        words(q)
+    }
+
+    /** Слово на экране может быть незнакомым. Подсказка открывается поверх, шаг не теряется. */
+    private fun words(q: Question) { Word.of(q.id).let { if (it.isNotEmpty()) small { WordsActivity.open(this, it) } } }
+
+    private fun small(press: () -> Unit) {
+        val since = Engine.now()
+        val b = button(look, "Что это такое?", false) { if (Engine.now() - since > 600) { Sounds.play(Snd.TAP); press() } }
+        b.textSize = 18f
+        b.minHeight = dp(48)
+        b.minimumHeight = dp(48)
+        buttons.addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(12); gravity = Gravity.CENTER_HORIZONTAL })
     }
 
     private fun turn(page: Int) { Engine.page = page; shown = null; draw() }
@@ -299,7 +315,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun home() {
+    private fun home() { homeButtons(); small { WordsActivity.open(this) } }
+
+    private fun homeButtons() {
         pic(Pic.HELLO)
         val s = Engine.phone!!.look()
         val h = hello(s, wifiNet).also { greeting = it }
@@ -324,18 +342,18 @@ class MainActivity : Activity() {
 
     private fun done(o: Outcome) {
         val p = Engine.prefs
-        pic(if (o.ok) Pic.JOY else if (o.helper && p.helperPhone.isNotEmpty()) Pic.CALL else Pic.SAD)
+        pic(if (o.still) Pic.HELLO else if (o.ok) Pic.JOY else if (o.helper && p.helperPhone.isNotEmpty()) Pic.CALL else Pic.SAD)
         val contract = if (o.isp && p.contract.isNotEmpty()) "\n\nНомер договора: ${p.contract}" else ""
-        val try1 = if (o.ok && !o.one) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть Яндекс»." else ""
+        val try1 = if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть Яндекс»." else ""
         say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nЯ слежу: появится интернет, сразу скажу.")
 
         if (o.ok) {
             // чтобы человек сам убедился; Яндекс открывается и без VPN
-            add("Открыть Яндекс", true) { yandex() }
-            add("Спасибо", false) { Engine.home() }
+            if (!o.still) add("Открыть Яндекс", true) { yandex() }
+            add(if (o.still) "Понятно" else "Спасибо", o.still) { Engine.home() }
             if (o.one) add(ONE, false) { Engine.one() }
             if (o.wifi) add("Починить вайфай", false) { Engine.repair(wifi = true) }
-            if (o.tell) add(if (p.helper.isBlank()) "Сообщить помощнику" else callName(), false) { writeTo(o.sms) }
+            if (o.tell) add(callName(), false) { writeTo(o.sms) }
         }
         if (o.isp && p.ispPhone.isNotEmpty()) add("Позвонить провайдеру", !o.ok) { callTo("Звоним провайдеру", p.ispPhone, o.say) }
         if (o.helper && o.sms.isNotEmpty()) {
@@ -344,7 +362,7 @@ class MainActivity : Activity() {
             if (o.ok) add("Всё равно не работает", false) { help(o) }
             else {
                 add(who, main) { writeTo(o.sms) }
-                if (p.helperPhone.isNotEmpty()) add(dialName(), false) { callTo("Звоним помощнику", p.helperPhone, "") }
+                if (p.helperPhone.isNotEmpty()) add(dialName(), false) { callTo("Звоним другу", p.helperPhone, "") }
             }
         }
         if (!o.ok) {
@@ -353,10 +371,15 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Имя вписано как есть, поэтому без падежей. */
-    private fun callName() = Engine.prefs.helper.trim().let { if (it.isEmpty()) "Позвать на помощь" else "Написать: $it" }
+    /** Имя мелко второй строкой, как вписали: склонять его не умеем. */
+    private fun callName() = named("Написать другу")
 
-    private fun dialName() = Engine.prefs.helper.trim().let { if (it.isEmpty()) "Позвонить помощнику" else "Позвонить: $it" }
+    private fun dialName() = named("Позвонить другу")
+
+    private fun named(what: String): CharSequence = Engine.prefs.helper.trim().let { n ->
+        if (n.isEmpty()) what
+        else SpannableString("$what\n$n").apply { setSpan(RelativeSizeSpan(.8f), what.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    }
 
     private fun yandex() { go(Intent(Intent.ACTION_VIEW, Uri.parse("https://ya.ru"))) }
 
@@ -366,7 +389,7 @@ class MainActivity : Activity() {
         say("Позовём помощь?", "Сайты у меня открываются, а что не так, лучше посмотреть вдвоём.")
         clean()
         add(callName(), true) { writeTo(o.sms) }
-        if (Engine.prefs.helperPhone.isNotEmpty()) add(dialName(), false) { callTo("Звоним помощнику", Engine.prefs.helperPhone, "") }
+        if (Engine.prefs.helperPhone.isNotEmpty()) add(dialName(), false) { callTo("Звоним другу", Engine.prefs.helperPhone, "") }
         add("Закрыть", false) { Engine.home() }
     }
 
@@ -441,7 +464,7 @@ class MainActivity : Activity() {
     /** Между пунктами воздух, чтобы не слипались в стену. */
     private fun steps(b: String) = b.replace(Regex("\n(?=\\d\\. )")) { if (it.range.first > 0 && b[it.range.first - 1] == '\n') "\n" else "\n\n" }
 
-    private fun add(name: String, main: Boolean, press: () -> Unit) {
+    private fun add(name: CharSequence, main: Boolean, press: () -> Unit) {
         val since = Engine.now()
         // экран только что сменился под пальцем: это нажатие было не ему
         buttons.addView(button(look, name, main) { if (Engine.now() - since > 600) { Sounds.play(Snd.TAP); press() } }, full(10))
@@ -497,8 +520,8 @@ class MainActivity : Activity() {
         val sec = (ms + 999) / 1000
         rest.text = when {
             ms <= 1500 -> "Почти готово…"
-            sec >= 60 -> "Осталось примерно ${sec / 60}:${"%02d".format(Locale.ROOT, sec % 60)}"
-            else -> "Осталось примерно $sec с"
+            sec >= 60 -> "Подожди ещё ${count((sec + 20) / 60, "минуту", "минуты", "минут")}"
+            else -> "Подожди ещё ${count(sec, "секунду", "секунды", "секунд")}"
         }
     }
 
