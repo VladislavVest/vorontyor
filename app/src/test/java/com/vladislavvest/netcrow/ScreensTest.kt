@@ -235,7 +235,7 @@ class ScreensTest {
                 idle()
             }
             d.frozen = 5f; Sounds.last = null
-            touch(180, if (t == Theme.DAY || t == Theme.NIGHT) 590 else 690); assertNull("пустое место молчит", Sounds.last)
+            touch(180, 590); assertNull("пустое место молчит", Sounds.last)
             // шляпка гриба: сверху экрана вычтена полоска состояния
             touch(when (t) { Theme.FOREST -> 33; Theme.WINTER -> 20; Theme.SPRING -> 28; else -> 23 }, y); assertEquals(Snd.TAP, Sounds.last?.first)
             for ((i, f) in listOf(5.1f, 5.4f, 6f, 6.9f, 7.8f).withIndex()) { d.frozen = f; d.invalidate(); shot("7${t.ordinal}_$i") }
@@ -718,19 +718,19 @@ class ScreensTest {
 
     /** Все гости дневной и ночной темы выглядывают и прячутся. */
     @Test fun guestsComeOut() {
-        for (t in listOf(Theme.DAY, Theme.NIGHT)) {
+        for ((t, spots) in listOf(Theme.DAY to Spot.DAY, Theme.NIGHT to Spot.NIGHT, Theme.WINTER to Spot.WINTER, Theme.SPRING to Spot.SPRING, Theme.SUMMER to Spot.SUMMER, Theme.FOREST to Spot.FOREST)) {
             Engine.prefs.theme = t; Engine.show(Stage.Home(Engine.now())); launch()
             val d = views(c.get().window.decorView).filterIsInstance<Drift>().first()
             val m = ((d.parent as android.view.ViewGroup).getChildAt(0) as android.widget.ImageView).imageMatrix
-            for (s in if (t == Theme.DAY) Spot.DAY else Spot.NIGHT) {
+            for (s in spots) {
                 val o = floatArrayOf(s.midX, (s.top + s.base) / 2); m.mapPoints(o)
-                val from = 5f + 10 * (s.guest?.ordinal ?: 20) + s.midX / 500
+                val from = 5f + 10 * (s.guest?.ordinal ?: 40) + s.midX / 500
                 d.frozen = from; assertTrue("$t ${s.guest}", d.tap(o[0], o[1]))
                 if (System.getenv("SHOTS") != null) for (f in listOf(.35f, 1f, 1.9f, 2.8f)) {
                     d.frozen = from + f
                     val b = android.graphics.Bitmap.createBitmap(d.width, d.height, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(b)
                     (d.parent as android.view.ViewGroup).getChildAt(0).draw(cv); d.draw(cv)
-                    val p = floatArrayOf(s.midX, (s.top + s.base) / 2); m.mapPoints(p)
+                    val p = floatArrayOf(s.midX, (s.top + s.base) / 2 + if (s.guest == Spot.Guest.CATERPILLAR) 150 else 0); m.mapPoints(p)
                     val w = 340; val x = (p[0].toInt() - w / 2).coerceIn(0, b.width - w); val y = (p[1].toInt() - w / 2).coerceIn(0, b.height - w)
                     java.io.File(System.getenv("SHOTS"), "guest_${t.name}_${s.guest}_${s.midX.toInt()}_$f.png").outputStream().use { android.graphics.Bitmap.createBitmap(b, x, y, w, w).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                 }

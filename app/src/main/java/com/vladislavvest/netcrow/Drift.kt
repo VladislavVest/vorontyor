@@ -82,7 +82,12 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
                 if (age in 0f..Spot.VISIT) when (s1.guest) { Spot.Guest.BIRD -> bird(c, s1, age); Spot.Guest.BEE -> bee(c, s1, age); Spot.Guest.COMET -> comet(c, age)
                     Spot.Guest.MOON -> guests.moon(c, age); Spot.Guest.CAT -> guests.window(c, age); Spot.Guest.SMOKE -> guests.smoke(c, s1, age); Spot.Guest.OWL -> guests.owl(c, s1, age)
                     Spot.Guest.SUN -> guests.sun(c, age); Spot.Guest.RAIN -> guests.rain(c, s1, age); Spot.Guest.BUTTERFLY -> guests.butterfly(c, s1, age)
-                    Spot.Guest.HEDGEHOG -> guests.hedgehog(c, s1, age); Spot.Guest.HOPPER -> guests.hopper(c, s1, age); Spot.Guest.FIREFLIES, null -> {}
+                    Spot.Guest.HEDGEHOG -> guests.hedgehog(c, s1, age); Spot.Guest.HOPPER -> guests.hopper(c, s1, age)
+                    Spot.Guest.HARE -> guests.hare(c, s1, age); Spot.Guest.SNOWMAN -> guests.snowman(c, s1, age); Spot.Guest.BULLFINCH -> guests.bullfinch(c, s1, age); Spot.Guest.FLAKE -> guests.flake(c, s1, age)
+                    Spot.Guest.FROG -> guests.frog(c, s1, age); Spot.Guest.FISH -> guests.fish(c, s1, age); Spot.Guest.PETALS -> guests.shower(c, s1, age, false)
+                    Spot.Guest.CATERPILLAR -> guests.caterpillar(c, s1, age); Spot.Guest.LADYBUG -> guests.ladybug(c, s1, age); Spot.Guest.SNAIL -> guests.snail(c, s1, age)
+                    Spot.Guest.SQUIRREL -> guests.squirrel(c, s1, age); Spot.Guest.MOUSE -> guests.mouse(c, s1, age); Spot.Guest.LEAF_HOG -> guests.hedgehog(c, s1, age, true); Spot.Guest.LEAVES -> guests.shower(c, s1, age, true)
+                    Spot.Guest.FIREFLIES, null -> {}
                 }
             }
             c.restoreToCount(s)
@@ -111,7 +116,7 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
         starX = at[0]; starY = at[1]; way = if (at[0] > 330) -1f else 1f
         crumbs.removeAll { t - it.at !in -1f..it.long }
         val r = Random
-        repeat(if (snow) 26 else if (s.still && s.guest != Spot.Guest.FIREFLIES || s.guest == Spot.Guest.BIRD) 0 else 18) {
+        repeat(if (snow && !s.still) 26 else if (s.still && s.guest != Spot.Guest.FIREFLIES || s.guest == Spot.Guest.BIRD) 0 else 18) {
             val (cx, cy) = s.from(r.nextFloat(), r.nextFloat())
             crumbs += Crumb(s, cx, cy, r.nextFloat() - .5f, r.nextFloat(), t + r.nextFloat() * if (snow) .5f else .25f, if (snow) 1.6f + r.nextFloat() * .6f else 2f + r.nextFloat() * 1.2f)
         }

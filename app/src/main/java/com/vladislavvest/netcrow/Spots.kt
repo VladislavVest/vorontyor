@@ -17,7 +17,7 @@ import kotlin.math.sin
 class Spot(private val kind: Kind, private val left: Float, internal val top: Float, private val right: Float, internal val base: Float, val guest: Guest? = null, val doorX: Float = 0f, val doorY: Float = 0f) {
     /** Гриб пружинит, ёлка и цветы гнутся от земли, скворечник и ягоды качаются на весу. */
     enum class Kind { MUSHROOM, GROWS, HANGS, STILL }
-    enum class Guest { BIRD, BEE, SUN, RAIN, BUTTERFLY, HEDGEHOG, HOPPER, MOON, COMET, CAT, SMOKE, OWL, FIREFLIES }
+    enum class Guest { BIRD, BEE, SUN, RAIN, BUTTERFLY, HEDGEHOG, HOPPER, MOON, COMET, CAT, SMOKE, OWL, FIREFLIES, HARE, SNOWMAN, BULLFINCH, FLAKE, FROG, FISH, PETALS, CATERPILLAR, LADYBUG, SNAIL, SQUIRREL, MOUSE, LEAF_HOG, LEAVES }
 
     /** Солнце, облака, месяц и домик не гнутся, у них своё представление. */
     val still get() = kind == Kind.STILL
@@ -83,7 +83,7 @@ class Spot(private val kind: Kind, private val left: Float, internal val top: Fl
         val DAY get() = listOf(
             Spot(Kind.STILL, 700f, 74f, 844f, 218f, Guest.SUN),
             Spot(Kind.STILL, 0f, 24f, 370f, 166f, Guest.RAIN, 190f, 160f), Spot(Kind.STILL, 0f, 198f, 190f, 276f, Guest.RAIN, 180f, 262f), Spot(Kind.STILL, 748f, 225f, 941f, 318f, Guest.RAIN, 775f, 306f),
-            Spot(Kind.GROWS, 22f, 1375f, 168f, 1640f, Guest.BEE, 105f, 1518f), Spot(Kind.HANGS, 200f, 1438f, 272f, 1582f, Guest.HEDGEHOG, 340f, 1610f),
+            Spot(Kind.GROWS, 22f, 1375f, 168f, 1640f, Guest.BUTTERFLY, 105f, 1518f), Spot(Kind.HANGS, 200f, 1438f, 272f, 1582f, Guest.HEDGEHOG, 340f, 1610f),
             Spot(Kind.GROWS, 765f, 1340f, 918f, 1500f, Guest.BUTTERFLY, 807f, 1426f), Spot(Kind.HANGS, 735f, 1498f, 812f, 1568f, Guest.HEDGEHOG, 640f, 1625f),
             Spot(Kind.STILL, 300f, 1400f, 660f, 1660f, Guest.HOPPER, 460f, 1590f),
         )
@@ -96,15 +96,27 @@ class Spot(private val kind: Kind, private val left: Float, internal val top: Fl
         val FOREST get() = listOf(
             Spot(Kind.MUSHROOM, 86f, 1488f, 206f, 1594f), Spot(Kind.MUSHROOM, 180f, 1546f, 235f, 1600f),
             Spot(Kind.MUSHROOM, 801f, 1506f, 889f, 1594f), Spot(Kind.MUSHROOM, 775f, 1556f, 822f, 1603f),
+            Spot(Kind.STILL, 20f, 1385f, 250f, 1485f, Guest.SQUIRREL, 300f, 1575f), Spot(Kind.STILL, 715f, 1445f, 900f, 1505f, Guest.MOUSE, 690f, 1580f),
+            Spot(Kind.STILL, 340f, 1470f, 640f, 1672f, Guest.LEAF_HOG, 490f, 1625f),
+            Spot(Kind.STILL, 60f, 0f, 390f, 270f, Guest.LEAVES, 190f, 130f), Spot(Kind.STILL, 590f, 0f, 941f, 270f, Guest.LEAVES, 760f, 140f),
         )
         val SPRING get() = listOf(
             Spot(Kind.HANGS, 22f, 180f, 202f, 368f, Guest.BIRD, 136f, 267f),
             Spot(Kind.GROWS, 20f, 1340f, 228f, 1560f), Spot(Kind.GROWS, 760f, 1235f, 905f, 1460f),
+            Spot(Kind.STILL, 660f, 1520f, 941f, 1650f, Guest.FROG, 757f, 1560f), Spot(Kind.STILL, 290f, 1470f, 600f, 1672f, Guest.FISH, 440f, 1590f),
+            Spot(Kind.STILL, 215f, 0f, 560f, 215f, Guest.PETALS, 300f, 120f), Spot(Kind.STILL, 600f, 0f, 941f, 380f, Guest.PETALS, 790f, 150f),
         )
         val SUMMER get() = listOf(
             Spot(Kind.GROWS, 24f, 1325f, 199f, 1650f, Guest.BEE, 125f, 1495f), Spot(Kind.HANGS, 246f, 1405f, 324f, 1565f),
             Spot(Kind.GROWS, 727f, 1215f, 905f, 1560f, Guest.BEE, 774f, 1332f), Spot(Kind.HANGS, 709f, 1450f, 799f, 1530f),
+            Spot(Kind.STILL, 90f, 280f, 250f, 440f, Guest.CATERPILLAR, 152f, 415f), Spot(Kind.STILL, 630f, 60f, 941f, 330f, Guest.CATERPILLAR, 775f, 310f),
+            Spot(Kind.STILL, 20f, 1170f, 330f, 1400f, Guest.LADYBUG, 95f, 1345f), Spot(Kind.STILL, 380f, 1430f, 660f, 1660f, Guest.SNAIL, 500f, 1600f),
         )
-        val WINTER get() = listOf(Spot(Kind.GROWS, 12f, 1282f, 228f, 1522f), Spot(Kind.GROWS, 785f, 1409f, 908f, 1532f))
+        val WINTER get() = listOf(
+            Spot(Kind.GROWS, 12f, 1282f, 228f, 1522f), Spot(Kind.GROWS, 785f, 1409f, 908f, 1532f),
+            Spot(Kind.STILL, 235f, 1440f, 330f, 1545f, Guest.BULLFINCH, 272f, 1468f), Spot(Kind.STILL, 350f, 1400f, 560f, 1672f, Guest.HARE, 440f, 1590f),
+            Spot(Kind.STILL, 565f, 1430f, 775f, 1672f, Guest.SNOWMAN, 660f, 1625f),
+            Spot(Kind.STILL, 0f, 80f, 340f, 260f, Guest.FLAKE, 150f, 180f), Spot(Kind.STILL, 620f, 120f, 941f, 430f, Guest.FLAKE, 800f, 230f),
+        )
     }
 }
