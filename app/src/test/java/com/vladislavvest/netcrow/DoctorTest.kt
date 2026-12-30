@@ -42,6 +42,8 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     override fun speed(): Speed { sleep(6_000); return Speed(if (speeds.size > 1) speeds.removeAt(0) else speeds[0]) }
     var saved: Pair<String, String>? = null
     var joins = false
+    var canSave = false
+    override fun canSave() = canSave
     var spare: Pair<String, String>? = null
     /** Какая сеть сейчас и что с ней будет, если на неё перейти. null = не ловится. */
     var on = false
@@ -328,6 +330,11 @@ class DoctorTest {
         // телефон не даёт переключать: выбирает человек
         val c = two(dead, home) { joins = false; on(Ask.PICK_SPARE) { s = home.copy(wifiId = "9"); Act.AUTO } }
         assertTrue(c.run().body.contains("Мы подключили запасной"))
+        // сохранять сети ворону не дают, вайфай отвалился: просим сам телефон, пароль вводить не надо
+        val f = two(null, home) { joins = false; canSave = true; on(Ask.SAVE_WIFI) { Act.NO }.on(Ask.SAVE_SPARE) { s = home.copy(wifiId = "9"); Act.AUTO } }
+        assertTrue(f.run().body.contains("Мы подключили запасной")); assertEquals(listOf(Ask.SAVE_WIFI, Ask.SAVE_SPARE), f.asked)
+        val g = two(null, home) { joins = false; canSave = true; on(Ask.SAVE_WIFI) { s = home.copy(wifiId = "9"); Act.AUTO } }
+        assertTrue(g.run().body.contains("Мы подключили его обратно"))
         // мобильный не должен сойти за запасной вайфай
         val d = two(dead, dead) { on(Ask.AT_HOME) { Act.NO }; net = { full("join spare" in calls) } }
         assertTrue(d.run().spare == null)
@@ -463,7 +470,7 @@ class DoctorTest {
                 if (b()) "10 декабря" else null,
             ) { if (r.nextInt(12) == 0) Link.entries[r.nextInt(3)] else Link.NONE }
             w.wifiAllowed = b(); w.wifiJoins = b(); w.vpnDrops = b(); w.slow = b()
-            w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0; if (r.nextInt(3) == 0) w.saved = "Dom" to "Pass12345"; w.joins = b()
+            w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0; if (r.nextInt(3) == 0) w.saved = "Dom" to "Pass12345"; w.joins = b(); w.canSave = b()
             if (w.saved != null && b()) { w.spare = "Dva" to "Word12345"; w.on = b(); if (con) w.s = w.s.copy(wifiId = "1"); w.mainNet = if (b()) dead else null; w.spareNet = if (b()) dead else if (b()) home else null }
             val slow = r.nextInt(6) == 0; if (slow) { if (b()) w.net = { Link.FULL }; w.speeds = MutableList(4) { listOf(null, .5, 3.0, 30.0)[r.nextInt(4)] } }
             val one = r.nextInt(5) == 0; if (one && b()) w.net = { Link.FULL }
@@ -471,7 +478,7 @@ class DoctorTest {
                 when (a) {
                     Ask.ONE_KIND -> if (b()) Act.YES else Act.THIRD
                     Ask.RED_LAMP -> listOf(Act.YES, Act.NO, Act.THIRD)[r.nextInt(3)]
-                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
+                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
                         s = when (a) {
                             Ask.CLOCK -> { clockBad = false; s }
                             Ask.PLANE -> s.copy(airplane = false)
@@ -479,7 +486,7 @@ class DoctorTest {
                             Ask.VPN_BY_HAND -> s.copy(vpnId = "")
                             Ask.DNS -> s.copy(ownDns = false)
                             Ask.PORTAL -> s.copy(portal = false, wifiChecked = true)
-                            Ask.PICK_WIFI, Ask.PICK_SPARE -> s.copy(wifiConnected = true, wifiId = "p$a")
+                            Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE -> s.copy(wifiConnected = true, wifiId = "p$a")
                             else -> s.copy(mobileData = true)
                         }
                         Act.AUTO

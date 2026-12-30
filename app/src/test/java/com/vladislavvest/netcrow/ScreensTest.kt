@@ -44,9 +44,14 @@ class ScreensTest {
 
     private var dbm: Int? = null
     private var own: Boolean? = null
+    private var saves = true
+    private var reaches = true
     private val fake = object : Phone {
         override fun signal() = dbm
-        override fun mine(spare: Boolean) = own
+        override fun mine(spare: Boolean): Boolean? { if (own == true && !seen.wifiConnected && reaches) seen = seen.copy(wifiConnected = true, wifiId = "m"); return own }
+        override fun saves() = saves
+        override fun canSave() = true
+        override fun why() = "Телефон, Android 15"
         override fun look() = seen
         override fun setWifi(on: Boolean): Boolean { seen = seen.copy(wifiOn = on, wifiConnected = on); return true }
         override fun sites() = Check(net())
@@ -663,6 +668,24 @@ class ScreensTest {
             tap("Открыть вайфай"); a.pause(); own = true; a.resume(); see("Готово: эту сеть теперь подключу сам"); assertEquals("после запасной возвращаемся на домашнюю", if (i == 0) null else false, joined); shot("99_kept", a.get(), whole = true)
             own = false; tap("Запомнить"); see("Остался один шаг"); tap("Оставить так"); see("Подключать эту сеть попрошу тебя"); a.pause()
         }
+    }
+
+    /** Телефон не даёт ворону сохранять сети (так вышло у друга): забывать не просим, а потерянный вайфай возвращаем без ввода пароля. */
+    @Test @Config(sdk = [33]) fun phoneRefusesNetworks() {
+        Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; own = false; saves = false; seen = Seen(wifiOn = true, wifiConnected = true)
+        val a = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "PASS")).setup(); idle()
+        fun all() = texts(a.get())
+        fun see(t: String) { val end = System.currentTimeMillis() + 9_000; while (all().none { it.contains(t) } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(20); idle() }; assertTrue("$t: ${all()}", all().any { it.contains(t) }) }
+        fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.startsWith(t) }.performClick(); idle() }
+        tap("Запомнить"); see("Телефон не разрешает"); see("Забывать ничего не нужно"); see("Android 15"); assertTrue(all().none { it.contains("«Забыть»") || it == "Подключить" }); shot("99_blocked", a.get(), whole = true)
+        while (shadowOf(a.get()).nextStartedActivity != null) Unit
+        tap("Открыть разрешения"); assertEquals("miui.intent.action.APP_PERM_EDITOR", shadowOf(a.get()).nextStartedActivity.action)
+        seen = Seen(wifiOn = true); a.pause(); a.resume(); see("Вернём вайфай"); see("Разрешения пока нет"); shot("99_lost", a.get(), whole = true)
+        tap("Подключить"); val go = shadowOf(a.get()).nextStartedActivityForResult.intent
+        assertEquals(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS, go.action); assertEquals(1, go.getParcelableArrayListExtra<android.os.Parcelable>(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST)!!.size)
+        seen = Seen(wifiOn = true, wifiConnected = true); shadowOf(a.get()).receiveResult(go, Activity.RESULT_OK, null); see("вайфай подключён, сеть хранит телефон")
+        // сеть забыли, но дали не сразу и подключиться не вышло: честно говорим
+        saves = true; own = true; reaches = false; seen = Seen(wifiOn = true); tap("Запомнить"); see("подключиться не вышло"); a.pause()
     }
 
     /** «Мой вайфай»: сигнал меняется на ходу, пароль только по кнопке, без вайфая и без вписанного говорим честно. */

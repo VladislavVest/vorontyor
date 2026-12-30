@@ -73,6 +73,10 @@ class PrepareActivity : Activity() {
     private var forget: Boolean? = null
     /** Уходили в настройки вайфая: вернёмся и сами проверим. */
     private var went = false
+    /** Телефон не даёт ворону сохранять никакие сети: забывать их незачем. */
+    private var blocked = false
+    /** Вайфай сейчас ни к чему не подключён: первым делом вернуть интернет. */
+    private var lost = false
 
     private val parts get() = Setup.items().map(::part)
 
@@ -195,6 +199,26 @@ class PrepareActivity : Activity() {
             add(two("Ставлю маме или папе", "Спрячу настройки от случайных касаний, предложу чтение вслух"), true) { choose(false) }
             add(two("Себе", "На два шага короче, настройки открыты сразу"), false) { choose(true) }
             add(two("Потом", "Чинить буду и так, настройка в шестерёнке"), false, ::later)
+        } else if (forget != null && (blocked || lost)) {
+            // сети в телефоне уже нет или трогать её нам не дают: пусть сохранит сам телефон, пароль подставим
+            val spare = forget == true
+            val (n, w) = names(spare)
+            val ask = saveIntent(n, w)
+            col.addView(card)
+            text(if (lost) "Вернём вайфай" else "Телефон не разрешает", 28f, true, 0)
+            text((if (blocked) "Сохранять сети этот телефон мне не даёт. " else "Подключить сеть сам я не смог. ") + if (lost) "Но он может сохранить её сам, и вайфай заработает." else "Забывать ничего не нужно, вайфай и так работает.", 21f)
+            if (lost && ask != null) text("Коснись большой кнопки ниже. Телефон спросит, сохранить ли сеть «$n». Коснись «Сохранить» или «Да». Пароль вводить не надо, я его подставил.", top = 14)
+            else if (lost) text("Коснись большой кнопки ниже и выбери в списке «$n». Телефон спросит пароль: я его скопировал, подержи палец в пустой строке и коснись «Вставить».", top = 14)
+            if (blocked) text("Хочешь, чтобы сети включал я? Открой разрешения, найди строчку про Wi-Fi и выбери «Разрешить» или «Всегда». Потом вернись сюда.", top = 14)
+            if (said.isNotEmpty()) text(said, 20f, true, 12)
+            if (lost) add("Подключить", true) {
+                if (ask != null) try { @Suppress("DEPRECATION") startActivityForResult(ask, 3); return@add } catch (_: Exception) { }
+                getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Пароль", w))
+                went = open(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
+            if (blocked) add("Открыть разрешения", !lost) { went = permissions() }
+            add(two("Оставить так", "Тогда буду просить тебя подключать её руками"), false) { leave() }
+            if (blocked) text(Engine.phone!!.why(), 15f, top = 14)
         } else if (forget != null) {
             val spare = forget == true
             val p = Engine.prefs
@@ -206,7 +230,7 @@ class PrepareActivity : Activity() {
             text("1. Коснись большой кнопки ниже. Откроется список сетей.\n\n2. Найди там «${if (spare) p.spareName else p.wifiName}» и коснись стрелочки или шестерёнки рядом с ней.\n\n3. Коснись «Удалить сеть» или «Забыть».\n\n4. Вернись сюда. Остальное я сделаю сам.", top = 14)
             if (said.isNotEmpty()) text(said, 20f, true, 12)
             add("Открыть вайфай", true) { went = open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-            add(two("Оставить так", "Тогда буду просить тебя подключать её руками"), false) { forget = null; done(true, "запомнил. Подключать эту сеть попрошу тебя") }
+            add(two("Оставить так", "Тогда буду просить тебя подключать её руками"), false) { leave() }
         } else if (part == null) {
             Engine.prefs.prepared = true
             val self = Engine.prefs.self
@@ -284,29 +308,69 @@ class PrepareActivity : Activity() {
         keep(spare)
     }
 
+    private fun names(spare: Boolean) = Engine.prefs.let { if (spare) it.spareName to it.sparePass else it.wifiName to it.wifiPass }
+
+    private fun leave() { forget = null; done(true, "запомнил. Подключать эту сеть попрошу тебя") }
+
+    private fun joined(ph: Phone, ms: Long): Boolean {
+        val end = Engine.now() + ms
+        while (!ph.look().wifiConnected && Engine.now() < end && !isDestroyed) Thread.sleep(200)
+        return ph.look().wifiConnected
+    }
+
     /** Просим телефон отдать сеть. По возвращении из настроек «Запомнить» нажимать уже не надо. */
     private fun keep(spare: Boolean) {
         busy = true
-        said = if (forget != null) "Проверяю…" else "запоминаю…"; good = false; build()
+        val again = forget != null
+        said = if (again) "Проверяю и подключаю, это до минуты…" else "запоминаю…"; good = false; build()
         thread {
             val ph = Engine.phone!!
-            val mine = ph.mine(spare)
-            val on = ph.look().wifiOn
+            val off = !ph.look().wifiConnected
+            var mine = ph.mine(spare)
+            // забытая сеть исчезает из телефона не в ту же секунду
+            var n = 0
+            while (again && mine == false && n++ < 4) { Thread.sleep(1_000); mine = ph.mine(spare) }
+            val s = ph.look()
+            val no = mine == false && ph.saves() == false
+            val on = if (mine == true && off) joined(ph, 25_000) else s.wifiConnected
             // новую сеть телефон мог сразу и занять, а жить надо на домашней
             if (spare && mine == true) home(ph)
+            Engine.note("Настройка, сеть ${if (spare) "запасная" else "домашняя"}: " + (if (mine == true) "храню сам" else if (no) "телефон не даёт сохранять сети" else if (mine == false) "хранит сам телефон" else "не понять") + if (on) "" else ", вайфай не подключён")
             runOnUiThread {
-                val again = forget != null
                 busy = false
-                if (mine == true || mine == null && !again) { forget = null; done(true, if (again) "эту сеть теперь подключу сам" else "запомнил") }
-                else {
+                blocked = no
+                lost = s.wifiOn && !on && (again || no) && mine != true
+                if (mine == true || mine == null && !again) {
+                    forget = null
+                    if (on || !s.wifiOn) done(true, if (again) "эту сеть теперь подключу сам" else "запомнил")
+                    else done(false, "запомнил, но подключиться не вышло. Проверь название и пароль, подойди ближе к коробочке с рожками и коснись «Запомнить» ещё раз")
+                } else {
                     forget = spare
-                    said = if (!again) "" else if (!on) "Вайфай выключен. Включи его, и я проверю снова." else "Сеть пока ещё в телефоне. Попробуй шаги 2 и 3 ещё раз."
-                    Engine.note("Настройка: сеть хранит сам телефон, просим забыть")
+                    said = if (!again) "" else if (!s.wifiOn) "Вайфай выключен. Включи его, и я проверю снова." else if (no) "Разрешения пока нет." else if (lost) "" else "Сеть пока ещё в телефоне. Попробуй шаги 2 и 3 ещё раз."
                     if (!isDestroyed) build()
                 }
             }
         }
     }
+
+    /** Окно «Сохранить сеть?» закрыли. Верим не ответу, а тому, подключился ли телефон. */
+    private fun savedByPhone() {
+        busy = true; said = "Жду, пока телефон подключится…"; build()
+        thread {
+            val on = joined(Engine.phone!!, 20_000)
+            runOnUiThread {
+                busy = false
+                if (on) { forget = null; done(true, "вайфай подключён, сеть хранит телефон. Когда понадобится её включить, попрошу тебя") }
+                else { said = "Пока не подключился. Коснись «Подключить» ещё раз. Если не выйдет, проверь пароль: шаг назад."; if (!isDestroyed) build() }
+            }
+        }
+    }
+
+    /** У Xiaomi разрешения живут в своей программе, у остальных на странице приложения. */
+    private fun permissions() = open(
+        Intent("miui.intent.action.APP_PERM_EDITOR").setPackage("com.miui.securitycenter").putExtra("extra_pkgname", packageName),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+    )
 
     /** Запасную сохранили, возвращаемся на домашнюю. Имя сети не видно, поэтому ждём смены подключения; не сменилось, значит, уже на ней. */
     private fun home(ph: Phone) {
@@ -361,6 +425,7 @@ class PrepareActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request == 3 && forget != null) return savedByPhone()
         if (request == 1 && now == Setup.Item.VPN) done(result == RESULT_OK, if (result == RESULT_OK) "VPN я выключаю сам" else "разрешения нет. Если окошка не было, в настройках телефона включена «Постоянная VPN»")
     }
 

@@ -6,9 +6,9 @@ enum class Pic { HELLO, SEARCH, FIX, WAIT, JOY, SAD, ASK, CALL, LIGHT, BOX, LAMP
 /** AUTO нажимает не человек: ворон сам увидел, что нужное сделано. */
 enum class Act { YES, NO, THIRD, AUTO }
 
-enum class Open { CLOCK, AIRPLANE, WIFI, WIFI_LIST, VPN, DNS, PORTAL, MOBILE }
+enum class Open { CLOCK, AIRPLANE, WIFI, WIFI_LIST, SAVE_WIFI, SAVE_SPARE, VPN, DNS, PORTAL, MOBILE }
 
-enum class Ask { CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
+enum class Ask { CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, SAVE_WIFI, SAVE_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
 
 /** С этой скорости, в мегабитах, видео идёт без остановок, а ниже второй и страницы открываются еле-еле. */
 const val FAST = 8.0
@@ -194,8 +194,8 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         face.work(Pic.FIX, "Пробую запасной вайфай…", "Вдруг в нём интернет есть.", 40_000)
         val ok = phone.join(true)
         face.note("Запасной вайфай: телефон ${if (ok) "принял" else "отказал"}")
-        // отказал, а сам не подключён: значит, запасной и не ловится, руками его тоже не выбрать
-        val on = if (ok) moved(s, 25_000) else s.wifiConnected && pick(true)
+        // отказал, а сам не подключён: в список сетей зря не гоняем, но окно «Сохранить сеть?» показать стоит
+        val on = if (ok) moved(s, 25_000) else if (s.wifiConnected) pick(true) else save(true)
         face.note("Запасной вайфай ${if (on) "подключился" else "не подключился"}")
         if (on) {
             val only = wifiOnly
@@ -606,7 +606,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         face.work(Pic.FIX, "Подключаюсь к вайфаю…", "Прошу телефон найти твой домашний вайфай.", 25_000)
         val ok = phone.join()
         face.note("Подключить свой вайфай: телефон ${if (ok) "принял" else "отказал"}")
-        if (!waitFor(if (ok) 20_000 else 5_000) { phone.look().wifiConnected }) return null
+        if (!waitFor(if (ok) 20_000 else 5_000) { phone.look().wifiConnected }) return if (!ok && save(false)) after("Телефон отключился от вайфая. Мы подключили его обратно.", keep = true) else null
         return after("Телефон отключился от вайфая. Я подключил его обратно.", keep = true)
     }
 
@@ -792,6 +792,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     private fun pick(spare: Boolean): Boolean {
         if (!spare && mainPicked) return false
         if (!spare) mainPicked = true
+        if (save(spare)) return true
         val was = phone.look()
         val (name, pass) = phone.homeWifi(spare) ?: ("" to "")
         val list = "Прочитай до конца, потом делай:\n\n" +
@@ -814,6 +815,24 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
                     "Не вышло? Коснись «Всё равно не получается», я знаю, что делать дальше.",
             ),
         ) { moved(was, 0) }
+        return a == Act.AUTO
+    }
+
+    private val saved = HashSet<Boolean>()
+
+    /** Пусть сеть сохранит сам телефон: он только спросит, а пароль подставляем мы. Один раз на каждую сеть. */
+    private fun save(spare: Boolean): Boolean {
+        val (name, _) = phone.homeWifi(spare) ?: return false
+        if (!phone.canSave() || !saved.add(spare)) return false
+        val was = phone.look()
+        val a = face.ask(
+            Question(
+                if (spare) Ask.SAVE_SPARE else Ask.SAVE_WIFI, Pic.ASK, if (spare) "Подключим запасной вайфай" else "Подключим твой вайфай",
+                "1. $TOUCH большой кнопки ниже. Телефон спросит, сохранить ли сеть «$name».\n2. $TOUCH слова «Сохранить» или «Да». Пароль вводить не надо, я его уже подставил.",
+                no = "Не получается", open = "Подключить" to if (spare) Open.SAVE_SPARE else Open.SAVE_WIFI,
+            ),
+        ) { moved(was, 0) }
+        face.note("Сохранить сеть окном телефона: ${if (a == Act.AUTO) "подключился" else "не вышло"}")
         return a == Act.AUTO
     }
 

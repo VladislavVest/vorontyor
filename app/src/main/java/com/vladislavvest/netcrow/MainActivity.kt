@@ -631,6 +631,8 @@ class MainActivity : Activity() {
                 Open.CLOCK -> Intent(Settings.ACTION_DATE_SETTINGS)
                 Open.AIRPLANE -> Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
                 Open.WIFI -> Intent(if (panel) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
+                Open.SAVE_WIFI -> saveIntent(Engine.prefs.wifiName, Engine.prefs.wifiPass) ?: Intent(Settings.ACTION_WIFI_SETTINGS)
+                Open.SAVE_SPARE -> saveIntent(Engine.prefs.spareName, Engine.prefs.sparePass) ?: Intent(Settings.ACTION_WIFI_SETTINGS)
                 Open.WIFI_LIST -> Intent(Settings.ACTION_WIFI_SETTINGS)
                 Open.VPN -> Intent(Settings.ACTION_VPN_SETTINGS)
                 Open.DNS -> Intent(Settings.ACTION_WIRELESS_SETTINGS)

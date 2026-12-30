@@ -28,6 +28,12 @@ import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
+/** Окно самого телефона «Сохранить сеть?»: пароль уже внутри, вводить его не надо. Нет такого окна до Android 11. */
+fun saveIntent(name: String, pass: String): Intent? = if (Build.VERSION.SDK_INT < 30 || name.isEmpty()) null else try {
+    val net = android.net.wifi.WifiNetworkSuggestion.Builder().setSsid(name).apply { if (pass.isNotEmpty()) setWpa2Passphrase(pass) }.build()
+    Intent(Settings.ACTION_WIFI_ADD_NETWORKS).putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(net))
+} catch (_: IllegalArgumentException) { null }
+
 class RealPhone(private val ctx: Context) : Phone {
     private val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -115,7 +121,23 @@ class RealPhone(private val ctx: Context) : Phone {
         if (!look().wifiOn || homeWifi(spare) == null) return null
         val n = id(spare)
         if (n < 0) return false
-        return try { wifi.enableNetwork(n, false); if (!look().wifiConnected) wifi.reconnect(); true } catch (_: Exception) { null }
+        return try { if (look().wifiConnected) wifi.enableNetwork(n, false) else wifi.enableNetwork(n, true); true } catch (_: Exception) { null }
+    }
+
+    /** Пробуем сохранить выдуманную открытую сеть и сразу убираем. Не дали и её, значит, дело не в сети, а в разрешении. */
+    @Suppress("DEPRECATION")
+    override fun saves(): Boolean? = if (!look().wifiOn) null else try {
+        val n = wifi.addNetwork(WifiConfiguration().apply { SSID = "\"vorontyor-proba\""; allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE) })
+        if (n >= 0) wifi.removeNetwork(n)
+        n >= 0
+    } catch (_: Exception) { null }
+
+    override fun canSave() = Build.VERSION.SDK_INT >= 30
+
+    @Suppress("DEPRECATION")
+    override fun why(): String {
+        val op = try { (ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager).checkOpNoThrow("android:change_wifi_state", android.os.Process.myUid(), ctx.packageName).toString() } catch (_: Exception) { "?" }
+        return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, разрешение на вайфай $op"
     }
 
     /** Имя сети без местоположения не дают, а силу сигнала дают. */
