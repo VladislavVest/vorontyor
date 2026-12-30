@@ -606,7 +606,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         face.work(Pic.FIX, "Подключаюсь к вайфаю…", "Прошу телефон найти твой домашний вайфай.", 25_000)
         val ok = phone.join()
         face.note("Подключить свой вайфай: телефон ${if (ok) "принял" else "отказал"}")
-        if (!waitFor(if (ok) 20_000 else 5_000) { phone.look().wifiConnected }) return if (!ok && save(false)) after("Телефон отключился от вайфая. Мы подключили его обратно.", keep = true) else null
+        if (!waitFor(if (ok || !wifiTouched) 20_000 else 5_000) { phone.look().wifiConnected }) return if (!ok && save(false)) after("Телефон отключился от вайфая. Мы подключили его обратно.", keep = true) else null
         return after("Телефон отключился от вайфая. Я подключил его обратно.", keep = true)
     }
 
@@ -792,7 +792,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     private fun pick(spare: Boolean): Boolean {
         if (!spare && mainPicked) return false
         if (!spare) mainPicked = true
-        if (save(spare)) return true
+        if (phone.canSave() && save(spare)) return true
         val was = phone.look()
         val (name, pass) = phone.homeWifi(spare) ?: ("" to "")
         val list = "Прочитай до конца, потом делай:\n\n" +
@@ -801,16 +801,12 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
             else "2. Найди там «$name».\n") +
             "3. $TOUCH этого названия.\n" +
             if (pass.isEmpty()) "4. Телефон спросит пароль? Он на той же наклейке, рядом со словом «Пароль», Password или Key."
-            else "4. Телефон спросит пароль? Впиши тот, что на твоей бумажке. Потом коснись «Подключиться»."
+            else "4. Телефон спросит пароль? Я его скопировал: подержи палец в пустой строке и коснись «Вставить». Потом коснись «Подключиться»."
         val a = face.ask(
             Question(
-                if (spare) Ask.PICK_SPARE else Ask.PICK_WIFI, Pic.ASK, if (spare) "Выбери запасной вайфай" else "Выбери свой вайфай", if (pass.isEmpty()) list else "",
+                if (spare) Ask.PICK_SPARE else Ask.PICK_WIFI, Pic.ASK, if (spare) "Выбери запасной вайфай" else "Выбери свой вайфай", list,
                 no = "Не получается", open = "Открыть список" to Open.WIFI_LIST,
-                steps = if (pass.isEmpty()) emptyList() else listOf(
-                    Tip("Телефон может спросить пароль от вайфая. Вот он:\n\n$pass\n\nЗапиши его на бумажку точь-в-точь: большие буквы большими, маленькие маленькими.", next = "Записано, дальше"),
-                    Tip(list),
-                ),
-                help = "Пишет «Неверный пароль»? Впиши ещё раз, не спеша: большие буквы большими, маленькие маленькими.\n\n" +
+                help = (if (pass.isEmpty()) "" else "Пароль не вставился? Вот он, впиши точь-в-точь:\n\n$pass\n\n") + "Пишет «Неверный пароль»? Впиши ещё раз, не спеша: большие буквы большими, маленькие маленькими.\n\n" +
                     "Названия нет в списке? Подойди ближе к коробочке и подожди минуту.\n\n" +
                     "Не вышло? Коснись «Всё равно не получается», я знаю, что делать дальше.",
             ),
@@ -823,12 +819,14 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     /** Пусть сеть сохранит сам телефон: он только спросит, а пароль подставляем мы. Один раз на каждую сеть. */
     private fun save(spare: Boolean): Boolean {
         val (name, _) = phone.homeWifi(spare) ?: return false
-        if (!phone.canSave() || !saved.add(spare)) return false
+        if (!saved.add(spare)) return false
+        val list = "Коснись в нём «$name». Спросит пароль? Я его скопировал: подержи палец в пустой строке и коснись «Вставить»."
         val was = phone.look()
         val a = face.ask(
             Question(
                 if (spare) Ask.SAVE_SPARE else Ask.SAVE_WIFI, Pic.ASK, if (spare) "Подключим запасной вайфай" else "Подключим твой вайфай",
-                "1. $TOUCH большой кнопки ниже. Телефон спросит, сохранить ли сеть «$name».\n2. $TOUCH слова «Сохранить» или «Да». Пароль вводить не надо, я его уже подставил.",
+if (phone.canSave()) "1. $TOUCH большой кнопки ниже. Телефон спросит, сохранить ли сеть «$name».\n2. $TOUCH слова «Сохранить» или «Да». Пароль вводить не надо, я его уже подставил.\n3. Открылся список сетей? $list"
+                else "1. $TOUCH большой кнопки ниже. Откроется список сетей.\n2. $list",
                 no = "Не получается", open = "Подключить" to if (spare) Open.SAVE_SPARE else Open.SAVE_WIFI,
             ),
         ) { moved(was, 0) }

@@ -44,14 +44,10 @@ class ScreensTest {
 
     private var dbm: Int? = null
     private var own: Boolean? = null
-    private var saves = true
-    private var allowed = true
     private var reaches = true
     private val fake = object : Phone {
         override fun signal() = dbm
         override fun mine(spare: Boolean): Boolean? { if (own == true && !seen.wifiConnected && reaches) seen = seen.copy(wifiConnected = true, wifiId = "m"); return own }
-        override fun saves() = saves
-        override fun allowed() = allowed
         override fun canSave() = true
         override fun why() = "Телефон, Android 15"
         override fun look() = seen
@@ -657,56 +653,35 @@ class ScreensTest {
         assertTrue(shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm != null)
     }
 
-    /** Сеть уже хранит телефон: объясняем, а после возвращения проверяем сами. */
-    @Test fun phoneKeepsTheNetwork() {
-        seen = Seen(wifiOn = true, wifiConnected = true); own = false
-        for ((i, name) in listOf("PASS", "SPARE").withIndex()) {
-            own = false; Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; Engine.prefs.spareName = "Dva"; Engine.prefs.sparePass = "Word12345"
+    /** В настройке только название и пароль. Не дал телефон сохранить сеть, молчим, и никаких «забудь» и «открой разрешения». */
+    @Test fun wifiSetupIsSilent() {
+        for ((i, name) in listOf("PASS", "SPARE").withIndex()) for (ours in listOf(false, true, null)) for (s in listOf(Seen(), Seen(wifiOn = true), Seen(wifiOn = true, wifiConnected = true))) {
+            if (ours == true && !s.wifiConnected) continue
+            seen = s; own = ours; joined = null; Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; Engine.prefs.spareName = "Dva"; Engine.prefs.sparePass = "Word12345"
             val a = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, name)).setup(); idle()
-            fun see(t: String) { val end = System.currentTimeMillis() + 5_000; while (texts(a.get()).none { it.contains(t) } && System.currentTimeMillis() < end) { Thread.sleep(20); idle() }; assertTrue("$t: ${texts(a.get())}", texts(a.get()).any { it.contains(t) }) }
+            fun see(t: String) { val end = System.currentTimeMillis() + 9_000; while (texts(a.get()).none { it.contains(t) } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(20); idle() }; assertTrue("$t: ${texts(a.get())}", texts(a.get()).any { it.contains(t) }) }
             fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.startsWith(t) }.performClick(); idle() }
-            tap("Запомнить"); see("Остался один шаг"); see(if (i == 0) "Сеть «Dom»" else "Сеть «Dva»"); see(if (i == 0) "Pass12345" else "Word12345"); shot("99_forget$i", a.get(), whole = true)
-            tap("Открыть вайфай"); a.pause(); a.resume(); see("пока ещё в телефоне")
-            tap("Открыть вайфай"); a.pause(); own = true; a.resume(); see("Готово: эту сеть теперь подключу сам"); assertEquals("после запасной возвращаемся на домашнюю", if (i == 0) null else false, joined); shot("99_kept", a.get(), whole = true)
-            own = false; tap("Запомнить"); see("Остался один шаг"); tap("Оставить так"); see("Подключать эту сеть попрошу тебя"); a.pause()
+            tap("Запомнить"); see("Готово: запомнил"); assertTrue(texts(a.get()).none { it.contains("Забы") || it.contains("азреш") })
+            assertEquals("после запасной возвращаемся на домашнюю", if (i == 1 && ours == true) false else null, joined); shot("99_kept$i", a.get(), whole = true)
+            if (ours == true) { reaches = false; seen = Seen(wifiOn = true); tap("Запомнить"); see("подключиться не вышло"); reaches = true }
+            a.pause()
         }
     }
 
-    /** Телефон не даёт ворону сохранять сети (так вышло у друга): забывать не просим, а потерянный вайфай возвращаем без ввода пароля. */
-    @Test @Config(sdk = [33]) fun phoneRefusesNetworks() {
-        Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; own = false; saves = false; allowed = false; seen = Seen(wifiOn = true, wifiConnected = true)
-        val a = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "PASS")).setup(); idle()
-        fun all() = texts(a.get())
-        fun see(t: String) { val end = System.currentTimeMillis() + 9_000; while (all().none { it.contains(t) } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(20); idle() }; assertTrue("$t: ${all()}", all().any { it.contains(t) }) }
-        fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.startsWith(t) }.performClick(); idle() }
-        tap("Запомнить"); see("Телефон не разрешает"); see("Забывать ничего не нужно"); see("Android 15"); assertTrue(all().none { it.contains("«Забыть»") || it == "Подключить" }); shot("99_blocked", a.get(), whole = true)
-        while (shadowOf(a.get()).nextStartedActivity != null) Unit
-        tap("Открыть разрешения"); assertEquals("miui.intent.action.APP_PERM_EDITOR", shadowOf(a.get()).nextStartedActivity.action)
-        seen = Seen(wifiOn = true); a.pause(); a.resume(); see("Вернём вайфай"); see("Разрешения пока нет"); shot("99_lost", a.get(), whole = true)
-        tap("Подключить"); val go = shadowOf(a.get()).nextStartedActivityForResult.intent
-        assertEquals(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS, go.action); assertEquals(1, go.getParcelableArrayListExtra<android.os.Parcelable>(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST)!!.size)
-        seen = Seen(wifiOn = true, wifiConnected = true); shadowOf(a.get()).receiveResult(go, Activity.RESULT_OK, null); see("вайфай подключён, сеть хранит телефон")
-        // с этого экрана всегда есть выход дальше
-        tap("Запомнить"); see("Телефон не разрешает"); tap("Оставить так"); see("Подключать эту сеть попрошу тебя")
-        // Android 17: разрешение есть, а сохранять всё равно не дают. Работает, значит, не пугаем и никуда не отправляем
-        allowed = true; tap("Запомнить"); see("Сети этот телефон включает только сам"); assertTrue(all().none { it.contains("азреши") })
-        seen = Seen(); tap("Запомнить"); see("Сети этот телефон включает только сам"); assertTrue(all().none { it.contains("Забыть") })
-        seen = Seen(wifiOn = true); tap("Запомнить"); see("Вернём вайфай"); assertTrue(all().none { it.contains("азрешения") || it == "Открыть разрешения" }); shot("99_lost17", a.get(), whole = true)
-        tap("Подключить"); val go2 = shadowOf(a.get()).nextStartedActivityForResult.intent
-        shadowOf(a.get()).receiveResult(go2, Activity.RESULT_OK, Intent().putIntegerArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_RESULT_LIST, arrayListOf(2))); see("осталось её выбрать"); shot("99_list17", a.get(), whole = true)
-        while (shadowOf(a.get()).nextStartedActivity != null) Unit
-        tap("Подключить"); assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, shadowOf(a.get()).nextStartedActivity.action)
-        seen = Seen(wifiOn = true, wifiConnected = true); a.pause(); a.resume(); see("Готово: запомнил")
-        // сеть забыли, но дали не сразу и подключиться не вышло: честно говорим
-        saves = true; own = true; reaches = false; seen = Seen(wifiOn = true); tap("Запомнить"); see("подключиться не вышло"); a.pause()
-    }
-
-    /** Починка на таком телефоне: окно «Сохранить сеть?», а сеть уже есть, тогда сразу список. */
-    @Test fun repairWhenPhoneSwitchesItself() {
-        Engine.show(Stage.Asking(QUESTIONS[Ask.SAVE_SPARE]!!, Engine.now())); Engine.prefs.spareName = "Dva"; Engine.prefs.sparePass = "Word12345"; launch(); shot("99_save")
-        press("Подключить"); val go = shadowOf(c.get()).nextStartedActivityForResult.intent
-        assertEquals(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS, go.action)
-        shadowOf(c.get()).receiveResult(go, Activity.RESULT_OK, Intent().putIntegerArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_RESULT_LIST, arrayListOf(2))); Engine.home()
+    /** Одна кнопка «Подключить»: окно «Сохранить сеть?» с паролем, а сеть уже есть, тогда сразу список и скопированный пароль. */
+    @Test @Config(sdk = [33]) fun connectButton() {
+        Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; Engine.prefs.spareName = "Dva"; Engine.prefs.sparePass = "Word12345"
+        for (ask in listOf(Ask.SAVE_WIFI, Ask.SAVE_SPARE)) {
+            Engine.show(Stage.Asking(QUESTIONS[ask]!!, Engine.now())); launch(); shot("99_$ask", whole = true)
+            while (shadowOf(c.get()).nextStartedActivity != null) Unit
+            press("Подключить"); val go = shadowOf(c.get()).nextStartedActivityForResult.intent
+            assertEquals(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS, go.action); assertEquals(1, go.getParcelableArrayListExtra<android.os.Parcelable>(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST)!!.size)
+            while (shadowOf(c.get()).nextStartedActivity != null) Unit
+            shadowOf(c.get()).receiveResult(go, Activity.RESULT_OK, Intent().putIntegerArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_RESULT_LIST, arrayListOf(2)))
+            assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, shadowOf(c.get()).nextStartedActivity.action)
+            assertEquals(if (ask == Ask.SAVE_WIFI) "Pass12345" else "Word12345", ctx.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        }
+        Engine.home()
     }
 
     /** «Мой вайфай»: сигнал меняется на ходу, пароль только по кнопке, без вайфая и без вписанного говорим честно. */

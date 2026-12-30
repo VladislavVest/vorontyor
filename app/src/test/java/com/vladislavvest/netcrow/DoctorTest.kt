@@ -305,10 +305,10 @@ class DoctorTest {
         assertTrue(w.run().ok); assertTrue(w.asked.isEmpty())
         // телефон не дал: показываем пароль и ведём в список, а потом всё равно перезагружаем коробочку
         val x = World(Seen(wifiOn = true)) { full(s.wifiChecked) }.on(Ask.AT_HOME) { Act.YES }.on(Ask.LIGHT) { Act.YES }
-            .on(Ask.RED_LAMP) { Act.NO }.on(Ask.PICK_WIFI) { Act.NO }.on(Ask.ROUTER) { Act.YES }
+            .on(Ask.SAVE_WIFI) { Act.NO }.on(Ask.RED_LAMP) { Act.NO }.on(Ask.PICK_WIFI) { Act.NO }.on(Ask.ROUTER) { Act.YES }
         x.wifiJoins = false; x.saved = "Dom" to "Pass12345"
         val o = x.run()
-        assertEquals(1, x.calls.count { it == "join" }); assertTrue(Ask.ROUTER in x.asked)
+        assertEquals(1, x.calls.count { it == "join" }); assertTrue(Ask.ROUTER in x.asked); assertEquals("сначала одна кнопка «Подключить»", Ask.SAVE_WIFI, x.asked.first())
         assertFalse("пароль не уходит", (o.sms + o.body + o.say).contains("Pass") || o.sms.contains("Dom"))
     }
 
