@@ -581,7 +581,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     private fun wifiRestart(): Outcome? {
         if (wifiTouched || !phone.look().wifiOn) return null
         wifiTouched = true
-        face.work(Pic.FIX, "Перезапускаю вайфай…", "Иногда он просто зависает.", 25_000)
+        face.work(Pic.FIX, "Перезапускаю вайфай…", "Иногда он просто зависает. Если появится окошко с вопросом, $touch слова «Разрешить».", 25_000)
         if (switchWifi(false)) face.sleep(1_500) else face.note("Телефон не дал выключить вайфай")
         if (!switchWifi(true)) {
             // выключили сами, значит, обязаны включить обратно

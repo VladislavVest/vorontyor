@@ -131,6 +131,8 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         if (request == ASK_VPN) Engine.consentAnswer(result == RESULT_OK)
+        // эту сеть телефон уже хранит, второй раз не подключит: сразу ведём в список, выбрать её там
+        if (request == ASK_SAVE && alreadySaved(data) && (Engine.screen as? Stage.Asking)?.q?.id.let { it == Ask.SAVE_WIFI || it == Ask.SAVE_SPARE }) Engine.answer(Act.NO)
     }
 
     @Deprecated("Deprecated in Java")
@@ -476,10 +478,10 @@ class MainActivity : Activity() {
     }
 
     /** Что читать вслух: заголовок, текст и какие есть ответы. */
-    private fun speech(): String {
+    internal fun speech(): String {
         val names = (0 until buttons.childCount).map { (buttons.getChildAt(it) as TextView).text.toString() }
         return listOf(title.text, step.text.takeIf { step.visibility == View.VISIBLE } ?: "", body.text).joinToString("\n") +
-            if (names.isEmpty()) "" else "\nНиже кнопки: " + names.joinToString(", ") + "."
+            if (names.isEmpty()) "" else "\nНиже кнопки: " + names.joinToString("\n")
     }
 
     /** Обновление предлагаем только тогда, когда интернет есть, и тоже по шагам. */
@@ -626,14 +628,15 @@ class MainActivity : Activity() {
     private fun open(what: Open) {
         val panel = Build.VERSION.SDK_INT >= 29
         Engine.awaySince = Engine.now()
+        if (what == Open.SAVE_WIFI || what == Open.SAVE_SPARE) Engine.prefs.let { if (what == Open.SAVE_WIFI) saveIntent(it.wifiName, it.wifiPass) else saveIntent(it.spareName, it.sparePass) }?.let {
+            try { @Suppress("DEPRECATION") startActivityForResult(it, ASK_SAVE); return } catch (_: Exception) { }
+        }
         go(
             when (what) {
                 Open.CLOCK -> Intent(Settings.ACTION_DATE_SETTINGS)
                 Open.AIRPLANE -> Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
                 Open.WIFI -> Intent(if (panel) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
-                Open.SAVE_WIFI -> saveIntent(Engine.prefs.wifiName, Engine.prefs.wifiPass) ?: Intent(Settings.ACTION_WIFI_SETTINGS)
-                Open.SAVE_SPARE -> saveIntent(Engine.prefs.spareName, Engine.prefs.sparePass) ?: Intent(Settings.ACTION_WIFI_SETTINGS)
-                Open.WIFI_LIST -> Intent(Settings.ACTION_WIFI_SETTINGS)
+                Open.SAVE_WIFI, Open.SAVE_SPARE, Open.WIFI_LIST -> Intent(Settings.ACTION_WIFI_SETTINGS)
                 Open.VPN -> Intent(Settings.ACTION_VPN_SETTINGS)
                 Open.DNS -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
                 Open.MOBILE -> Intent(if (panel) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS)
@@ -664,6 +667,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val ASK_VPN = 7
+        const val ASK_SAVE = 8
         const val SLOW = "Интернет тормозит"
         const val OWN = "Починить свой вайфай"
         const val ONE = "Не открывается что-то одно"

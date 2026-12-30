@@ -34,6 +34,9 @@ fun saveIntent(name: String, pass: String): Intent? = if (Build.VERSION.SDK_INT 
     Intent(Settings.ACTION_WIFI_ADD_NETWORKS).putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(net))
 } catch (_: IllegalArgumentException) { null }
 
+/** Окно «Сохранить сеть?» ответило, что такая сеть в телефоне уже есть. */
+fun alreadySaved(d: Intent?) = Build.VERSION.SDK_INT >= 30 && d?.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST)?.contains(Settings.ADD_WIFI_RESULT_ALREADY_EXISTS) == true
+
 class RealPhone(private val ctx: Context) : Phone {
     private val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -135,9 +138,16 @@ class RealPhone(private val ctx: Context) : Phone {
     override fun canSave() = Build.VERSION.SDK_INT >= 30
 
     @Suppress("DEPRECATION")
+    private fun op() = try { (ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager).checkOpNoThrow("android:change_wifi_state", android.os.Process.myUid(), ctx.packageName) } catch (_: Exception) { 0 }
+
+    override fun allowed() = op() == android.app.AppOpsManager.MODE_ALLOWED
+
+    /** Модуль вайфая обновляется через Google отдельно от Android, поэтому одной версии Android мало. */
     override fun why(): String {
-        val op = try { (ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager).checkOpNoThrow("android:change_wifi_state", android.os.Process.myUid(), ctx.packageName).toString() } catch (_: Exception) { "?" }
-        return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, разрешение на вайфай $op"
+        val module = if (Build.VERSION.SDK_INT < 29) "" else try {
+            ", модуль вайфая ${ctx.packageManager.getPackageInfo("com.google.android.wifi", android.content.pm.PackageManager.MATCH_APEX).longVersionCode}"
+        } catch (_: Exception) { "" }
+        return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}$module, разрешение на вайфай ${op()}"
     }
 
     /** Имя сети без местоположения не дают, а силу сигнала дают. */

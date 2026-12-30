@@ -144,6 +144,7 @@ class SettingsActivity : Activity() {
                 "показывает, где дома вайфай ловит лучше", "готовит сообщение тому, кто поможет, а отправляешь его ты", "напоминает про оплату интернета", "читает экран вслух, если в телефоне есть русский голос",
             )) part("•  $s")
             part("Бесплатно и без рекламы. Всё, что ты вписал, хранится только в телефоне.", top = 14)
+            addView(label(look, 14f).apply { text = Engine.phone!!.why(); gravity = Gravity.START; alpha = .7f }, full(10))
             addView(button(look, "Поддержать автора", false) { link("https://boosty.to/vestimo/donate") }, full(10))
             addView(button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") }, full(8))
         }, full(20))

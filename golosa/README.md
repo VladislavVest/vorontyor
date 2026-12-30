@@ -1,1 +1,0 @@
-Образцы голоса для чтения вслух. Сделаны моделью [Silero v5_cis_base_nostress](https://github.com/snakers4/silero-models) (лицензия MIT), ударения расставил [silero-stress](https://github.com/snakers4/silero-stress) (MIT).
