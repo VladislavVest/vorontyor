@@ -80,8 +80,8 @@ class ScreensTest {
         views(c.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == t }.performClick()
         idle()
     }
-    /** С главного: «Починить», интернет в порядке, выбираем, что не так. */
-    private fun fixed() { press("Починить"); await("Что не так?") }
+    /** С главного: «Что-то не так?», интернет в порядке, выбираем, что не так. */
+    private fun fixed() { await("Что-то не так?"); press("Что-то не так?"); await("Что не так?") }
     private fun await(t: String, sec: Int = 20) {
         val end = System.currentTimeMillis() + sec * 1000
         while (System.currentTimeMillis() < end) {
@@ -479,7 +479,7 @@ class ScreensTest {
         seen = Seen(wifiOn = true, wifiConnected = true); net = { Link.NONE }
         var wifi = 0
         Engine.phone = object : Phone by fake { override fun setWifi(on: Boolean): Boolean { wifi++; return fake.setWifi(on) } }
-        press("Починить"); await("Мы сейчас дома?", 90); assertEquals(2, wifi)
+        await("интернета нет"); press("Починить"); await("Мы сейчас дома?", 90); assertEquals(2, wifi)
         press("Да"); await("Горит красная лампочка?"); press("Шаг назад"); await("Мы сейчас дома?"); assertEquals(2, wifi)
         press("Да"); await("Горит красная лампочка?"); press("Нет, красной нет"); await("Выключим и включим")
         @Suppress("DEPRECATION") c.get().onBackPressed(); await("Горит красная лампочка?")
@@ -583,7 +583,9 @@ class ScreensTest {
         for ((i, s) in listOf(Seen(), wifi, wifi.copy(vpnId = "7"), wifi.copy(wifiChecked = false), Seen(airplane = true), Seen(sim = true, mobileConnected = true, mobileChecked = true)).withIndex()) {
             seen = s; net = { Link.NONE }; launch(); assertTrue("$i: ${texts()}", has("Починить") && has("Обновить ворона") && !has("тормозит") && !has("что-то одно")); shot("93_$i"); c.pause()
         }
-        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("Он идёт через VPN"); assertTrue(has("Починить") && has("Обновить ворона")); shot("93_vpn"); fixed(); shot("93_what"); press("Всё хорошо"); await("Интернет есть"); c.pause()
+        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("Он идёт через VPN"); assertTrue(!has("Починить") && has("Что-то не так?") && has("Обновить ворона")); shot("93_vpn")
+        // интернет пропал и вернулся, а экран открыт: кнопка меняется сама
+        seen = Seen(); await("Вайфай выключен"); assertTrue(has("Починить") && !has("Что-то не так?")); seen = wifi.copy(vpnId = "7"); await("Он идёт через VPN"); assertTrue(!has("Починить")); fixed(); shot("93_what"); press("Всё хорошо"); await("Интернет есть"); c.pause()
         assertEquals("Проверяю интернет…", hello(seen, null).title); assertEquals("Сайты не открываются", hello(seen, false).title)
         // итог прошлой починки висит вместо главного экрана: и там кнопка появляется сразу, как только нашли
         Update.fresh = null; Engine.show(Stage.Done(Outcome(true, "Интернет работает!", "Да."), Engine.now())); launch(); assertTrue(!has("Обновить ворона")); Update.fresh = Update.Fresh("9.9.9", "https://github.com/x"); Update.onChange!!(); idle(); press("Обновить ворона"); assertTrue(has("Вышла версия 9.9.9")); press("Потом"); assertTrue(has("Интернет работает!")); Engine.prefs.updateLater = 0; c.pause()

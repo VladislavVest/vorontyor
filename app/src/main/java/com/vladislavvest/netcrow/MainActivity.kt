@@ -322,7 +322,7 @@ class MainActivity : Activity() {
         val what = when (s) {
             is Stage.Home -> return
             is Stage.Asking -> Snd.ASK
-            is Stage.Done -> if (s.o.ok) Snd.FIXED else Snd.FAIL
+            is Stage.Done -> if (was is Stage.Home) return else if (s.o.ok) Snd.FIXED else Snd.FAIL
             is Stage.Work -> if (was is Stage.Home || was is Stage.Done) Snd.START else if (now - soundAt < 2_000) return else Snd.STEP
         }
         soundAt = now
@@ -370,16 +370,19 @@ class MainActivity : Activity() {
         val soon = Engine.payment.soon()
         if (soon != null) {
             say(h.title, "${h.body}\n\n$soon платить за домашний интернет.")
-            add("Починить", true) { Engine.repair() }
+            press(h)
             add("Уже оплатили", false) { Engine.payment.paid(); PayReminder.schedule(this); shown = null; draw() }
             return update()
         }
-        say(h.title, h.body + if (h.fine) "\n\nЧто-то не так? Один раз коротко коснись кнопки «Починить»." else "\n\nНичего не сломаешь, и это бесплатно.")
-        add("Починить", true) { Engine.repair() }
+        say(h.title, h.body + if (h.fine) "\n\nЕсли что-то всё-таки мешает, один раз коротко коснись кнопки ниже." else "\n\nНичего не сломаешь, и это бесплатно.")
+        press(h)
         update()
     }
 
-    /** На главном одна кнопка «Починить», остальное после проверки. Обновление видно, только когда оно есть. */
+    /** Интернет работает: чинить нечего, спокойно спрашиваем, что мешает. Иначе большая «Починить». */
+    private fun press(h: Hello) = if (h.fine) add("Что-то не так?", false) { Engine.wrong() } else add("Починить", true) { Engine.repair() }
+
+    /** На главном одна кнопка, остальное после проверки. Обновление видно, только когда оно есть. */
     private fun update() { if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() } }
 
     private fun done(o: Outcome) {

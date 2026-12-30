@@ -199,7 +199,7 @@ class PrepareActivity : Activity() {
             crow(Scene.JOY)
             col.addView(card)
             text(if (self) "Готово!" else "Готово! Отдавай телефон", 28f, true, 0, true)
-            text(if (self) "Пропадёт интернет, открой меня и коснись «Починить». Остальное я сделаю сам." else "Маме или папе нужна одна кнопка: «Починить». Один раз коснитесь её вместе, чтобы было не страшно.", middle = true)
+            text(if (self) "Пропадёт интернет, открой меня и коснись «Починить». Дальше я всё подскажу." else "Маме или папе нужна одна кнопка: «Починить». Один раз коснитесь её вместе, чтобы было не страшно.", middle = true)
             for (i in Setup.items()) Setup.state(this, i).let { text("${i.title}: ${it.word}", 19f, it == Setup.State.DONE) }
             text("Пропущенное можно настроить потом: шестерёнка на главном экране.", 18f)
             add("К ворону", true) { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() }
