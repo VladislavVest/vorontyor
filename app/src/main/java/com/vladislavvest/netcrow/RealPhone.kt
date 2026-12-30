@@ -130,7 +130,7 @@ class RealPhone(private val ctx: Context) : Phone {
     override fun canSave() = Build.VERSION.SDK_INT >= 30
 
     @Suppress("DEPRECATION")
-    private fun op() = if (BuildConfig.CLEAN) 0 else try { (ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager).checkOpNoThrow("android:change_wifi_state", android.os.Process.myUid(), ctx.packageName) } catch (_: Exception) { 0 }
+    private fun op() = if (!BuildConfig.CAN_COPY) 0 else try { (ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager).checkOpNoThrow("android:change_wifi_state", android.os.Process.myUid(), ctx.packageName) } catch (_: Exception) { 0 }
 
     /** Модуль вайфая обновляется через Google отдельно от Android, поэтому одной версии Android мало. */
     override fun why(): String {

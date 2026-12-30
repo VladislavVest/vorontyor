@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
 /** Обновления из выпусков GitHub. Обычная версия видит только обычные выпуски, тестовая только сборки test-N: это два разных приложения. */
 @SuppressLint("StaticFieldLeak") // хранит только applicationContext
 object Update {
-    val on get() = !BuildConfig.CLEAN && BuildConfig.UPDATE_REPO.isNotEmpty()
+    val on get() = BuildConfig.CAN_UPDATE && BuildConfig.UPDATE_REPO.isNotEmpty()
 
     /** news = что нового, коротко; mb = сколько качать, 0 = неизвестно. */
     data class Fresh(val version: String, val apk: String, val news: String = "", val mb: Int = 0)
@@ -193,7 +193,7 @@ object Update {
     fun file(c: Context) = File(c.cacheDir, "update.apk")
 
     fun load(c: Context) {
-        if (BuildConfig.CLEAN) return
+        if (!BuildConfig.CAN_UPDATE) return
         val f = fresh ?: return
         if (loading >= 0) return
         val app = c.applicationContext
@@ -229,9 +229,9 @@ object Update {
         }
     }
 
-    fun allowed(c: Context) = !BuildConfig.CLEAN && c.packageManager.canRequestPackageInstalls()
+    fun allowed(c: Context) = BuildConfig.CAN_UPDATE && c.packageManager.canRequestPackageInstalls()
 
-    fun permission(c: Context) = if (BuildConfig.CLEAN) Intent(Settings.ACTION_SETTINGS) else Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
+    fun permission(c: Context) = if (!BuildConfig.CAN_UPDATE) Intent(Settings.ACTION_SETTINGS) else Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
 
     /** Обычное окно установки Android, как если открыть скачанный файл. */
     private fun install(c: Context) = c.startActivity(

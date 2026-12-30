@@ -15,7 +15,7 @@ on:
         description: 'Имя выпуска с двумя пробами для Play Защиты, например proba-google-1. Пусто = обычная тестовая сборка'
         default: ''
       kinds:
-        description: 'Какие пробы: novpn android clean'
+        description: 'Какие пробы: novpn android clean novpn36 noupdate nocopy'
         default: 'novpn android clean'
 
 permissions:
