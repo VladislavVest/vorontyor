@@ -154,6 +154,17 @@ class DoctorTest {
         val stays = World(Seen(airplane = true)) { Link.NONE }.on(Ask.PLANE) { Act.NO }
         assertFalse(stays.run().ok)
         assertEquals(listOf(Ask.PLANE), stays.asked)
+        // вайфай в самолётном режиме работает: не трогаем и не спрашиваем
+        val fine = World(home.copy(airplane = true)) { full(true) }
+        assertTrue(fine.run().ok); assertTrue(fine.asked.isEmpty())
+        // вайфай есть, интернета нет: мешает перезапустить. Выключить не вышло, чиним дальше, но перезапуском не хвастаем
+        val x = World(dead.copy(airplane = true)) { Link.NONE }.on(Ask.PLANE) { Act.NO }.on(Ask.LIGHT) { Act.YES }.on(Ask.AT_HOME) { Act.YES }.on(Ask.RED_LAMP) { Act.NO }.on(Ask.ROUTER) { Act.NO }
+        val o = x.run()
+        assertEquals(Ask.PLANE, x.asked.first()); assertTrue(x.asked.size > 1); assertFalse((o.body + o.sms).contains("ерезапус"))
+        // не дал выключить вайфай: тоже не говорим, что перезапустили
+        val y = World(dead) { Link.NONE }.on(Ask.LIGHT) { Act.YES }.on(Ask.AT_HOME) { Act.YES }.on(Ask.RED_LAMP) { Act.NO }.on(Ask.ROUTER) { Act.NO }
+        y.wifiAllowed = false
+        assertFalse(y.run().let { it.body + it.sms }.contains("ерезапус"))
     }
 
     /** Настоящий случай: вайфай выключен, мобильный включён, палочки есть, VPN не пускает. */

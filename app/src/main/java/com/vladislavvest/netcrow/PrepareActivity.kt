@@ -67,6 +67,15 @@ class PrepareActivity : Activity() {
     private var good = false
     private var busy = false
     private val edits = ArrayList<EditText>()
+    /** Ждём, пока выключат режим полёта: увидим сами и продолжим проверку. */
+    private var plane = false
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private val planeOff = object : Runnable {
+        override fun run() {
+            if (!plane || isDestroyed) return
+            if (Engine.phone!!.look().airplane) ui.postDelayed(this, 500) else { plane = false; wifi() }
+        }
+    }
 
     private val parts get() = Setup.items().map(::part)
 
@@ -146,9 +155,9 @@ class PrepareActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = goBack()
 
-    private fun goBack() { if (busy) return; if (only != null) finish() else if (at < 0) later() else turn(at - 1) }
+    private fun goBack() { if (busy) return; if (plane) turn(at) else if (only != null) finish() else if (at < 0) later() else turn(at - 1) }
 
-    private fun turn(to: Int) { at = to; said = ""; good = false; build() }
+    private fun turn(to: Int) { plane = false; at = to; said = ""; good = false; build() }
 
     private fun choose(self: Boolean) { Engine.prefs.self = self; Engine.prefs.setupDone = true; turn(0) }
 
@@ -194,6 +203,14 @@ class PrepareActivity : Activity() {
             for (i in Setup.items()) Setup.state(this, i).let { text("${i.title}: ${it.word}", 19f, it == Setup.State.DONE) }
             text("Пропущенное можно настроить потом: шестерёнка на главном экране.", 18f)
             add("К ворону", true) { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() }
+        } else if (plane) {
+            col.addView(ShadeDemo(this, Pic.SHADE_PLANE, look), LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
+            col.addView(card)
+            text("Включён режим полёта", 28f, true, 0)
+            text("Пока он включён, Android не даёт мне включать вайфай.", 21f, true)
+            text("${Doctor.SHADE}\n3. Найди там самолётик, сейчас он яркий. Коснись его. Самолётик станет серым, а я это увижу и продолжу сам.\n\nНе нашёл? Коснись большой кнопки ниже, откроются настройки.")
+            add("Открыть настройки", true) { open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+            add("Пропустить", false) { plane = false; Setup.mark(part.item, Setup.State.SKIPPED); if (only != null) finish() else turn(at + 1) }
         } else {
             col.addView(card)
             if (only == null) text("Шаг ${at + 1} из ${all.size}", 18f, true, 0)
@@ -228,6 +245,14 @@ class PrepareActivity : Activity() {
     private fun waiting(s: String) { said = s; good = false }
 
     private fun wifi() {
+        val s = Engine.phone!!.look()
+        if (s.airplane) {
+            // вайфай работает и в режиме полёта: ради проверки ничего выключать не просим
+            if (s.wifiConnected && s.wifiChecked) return done(false, "включён режим полёта, сейчас не проверить. Вайфай работает, ничего не выключай. Пропусти этот шаг, вернёшься к нему потом")
+            plane = true; build()
+            ui.removeCallbacks(planeOff); ui.postDelayed(planeOff, 500)
+            return
+        }
         busy = true
         waiting("проверяю…"); build()
         thread {

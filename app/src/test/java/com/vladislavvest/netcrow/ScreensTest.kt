@@ -639,6 +639,20 @@ class ScreensTest {
         assertTrue(shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm != null)
     }
 
+    /** Режим полёта в настройке: просим выключить и сами продолжаем; а если вайфай работает, не просим. */
+    @Test fun setupInAirplane() {
+        seen = Seen(airplane = true, wifiOn = true, wifiConnected = true, wifiChecked = true)
+        val a = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "WIFI")).setup(); idle()
+        fun see(t: String) { val end = System.currentTimeMillis() + 9_000; while (texts(a.get()).none { it.contains(t) } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(20); idle() }; assertTrue("$t: ${texts(a.get())}", texts(a.get()).any { it.contains(t) }) }
+        fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.startsWith(t) }.performClick(); idle() }
+        tap("Проверить вайфай"); see("ничего не выключай"); assertTrue(seen.wifiOn)
+        seen = Seen(airplane = true); tap("Проверить вайфай"); see("Включён режим полёта"); shot("99_plane", a.get(), whole = true)
+        tap("Шаг назад"); assertTrue(!a.get().isFinishing); tap("Проверить вайфай"); see("Включён режим полёта")
+        while (shadowOf(a.get()).nextStartedActivity != null) Unit
+        tap("Открыть настройки"); assertEquals(android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS, shadowOf(a.get()).nextStartedActivity.action)
+        a.pause(); seen = Seen(wifiOn = true); a.resume(); see("Готово: вайфай я включаю сам"); assertTrue(seen.wifiOn); a.pause()
+    }
+
     /** В настройке только название и пароль. Не дал телефон сохранить сеть, молчим, и никаких «забудь» и «открой разрешения». */
     @Test fun wifiSetupIsSilent() {
         for ((i, name) in listOf("PASS", "SPARE").withIndex()) for (ours in listOf(false, true, null)) for (s in listOf(Seen(), Seen(wifiOn = true), Seen(wifiOn = true, wifiConnected = true))) {

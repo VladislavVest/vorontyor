@@ -134,7 +134,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         )
         if (wifiOnly) {
             face.sleep(2_500) // успеть прочитать
-            return wifiOn() ?: portal() ?: wifiRestart() ?: join() ?: spare() ?: portal() ?: atHome() ?: failed()
+            return planeFirst() ?: wifiOn() ?: portal() ?: plane() ?: wifiRestart() ?: join() ?: spare() ?: portal() ?: atHome() ?: failed()
         }
         val c = check(3_000)
         if (c.link == Link.FULL && c.slow && s.vpn) {
@@ -144,7 +144,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         if (c.link == Link.FULL) return working()
         if (c.link == Link.LIMITED && !s.vpn && !phone.look().ownDns) return limited()
 
-        return plane() ?: clock() ?: vpnFirst() ?: wifiOn() ?: vpn() ?: portal() ?: wifiRestart() ?: join() ?: spare() ?: dns() ?: portal() ?: atHome() ?: mobile() ?: failed()
+        return planeFirst() ?: clock() ?: vpnFirst() ?: wifiOn() ?: vpn() ?: portal() ?: plane() ?: wifiRestart() ?: join() ?: spare() ?: dns() ?: portal() ?: atHome() ?: mobile() ?: failed()
     }
 
     /**
@@ -441,12 +441,20 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         return after("На телефоне сбились дата и время, из-за этого сайты не открывались. Мы их поправили.", keep = true)
     }
 
+    /** Ни вайфая, ни мобильного: с самолётика и начинаем. А если вайфай подключён, виноват, скорее всего, не он. */
+    private fun planeFirst() = if (phone.look().wifiConnected) null else plane()
+
+    private var planeAsked = false
+
+    /** Пока включён режим полёта, вайфай ни включить, ни перезапустить: Android не даёт. */
     private fun plane(): Outcome? {
-        if (!phone.look().airplane) return null
+        if (planeAsked || !phone.look().airplane) return null
+        planeAsked = true
+        val linked = phone.look().wifiConnected
         val a = face.ask(
             Question(
                 Ask.PLANE, Pic.SHADE_PLANE, "Включён режим полёта",
-                "Из-за него телефон ни с чем не связан. Выключим его:\n\n$SHADE\n3. Найди там самолётик, сейчас он яркий. $TOUCH его. Самолётик станет серым, и я сразу это увижу.",
+                (if (linked) "Он не даёт мне перезапустить вайфай." else "Из-за него телефон ни с чем не связан.") + " Выключим его:\n\n$SHADE\n3. Найди там самолётик, сейчас он яркий. $TOUCH его. Самолётик станет серым, и я сразу это увижу.",
                 no = "Не получается", open = "Открыть настройки" to Open.AIRPLANE,
                 help = "1. $TOUCH большой кнопки ниже. Откроются настройки телефона.\n" +
                     "2. Найди строчку «Режим полёта» или «Авиарежим». Справа от неё цветной ползунок.\n" +
@@ -454,12 +462,14 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
             ),
         ) { !phone.look().airplane }
         if (a != Act.AUTO) {
+            if (linked) return null // без самолётика не всё, но кое-что ещё починим
             planeStays = true
             return failed()
         }
         face.work(Pic.WAIT, "Отлично!", "Жду, когда телефон найдёт сеть.", 25_000)
+        if (linked) face.sleep(4_000) // телефон переподключается
         waitFor(20_000) { phone.look().anyNetwork }
-        return after("Был включён режим полёта, и телефон ни с чем не связывался. Мы его выключили.", keep = true)
+        return after("Был включён режим полёта" + (if (linked) "" else ", и телефон ни с чем не связывался") + ". Мы его выключили.", keep = true)
     }
 
     private fun wifiOn(): Outcome? {
@@ -579,10 +589,11 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     ) { !phone.look().vpn } == Act.AUTO
 
     private fun wifiRestart(): Outcome? {
-        if (wifiTouched || !phone.look().wifiOn) return null
+        if (wifiTouched || phone.look().let { !it.wifiOn || it.airplane }) return null
         wifiTouched = true
         face.work(Pic.FIX, "Перезапускаю вайфай…", "Иногда он просто зависает. Если появится окошко с вопросом, $touch слова «Разрешить».", 25_000)
-        if (switchWifi(false)) face.sleep(1_500) else face.note("Телефон не дал выключить вайфай")
+        if (!switchWifi(false)) return null // не выключил, значит, и не перезапускали
+        face.sleep(1_500)
         if (!switchWifi(true)) {
             // выключили сами, значит, обязаны включить обратно
             val a = face.ask(
@@ -1013,7 +1024,7 @@ if (phone.canSave()) "1. $TOUCH большой кнопки ниже. Телеф
 
     private fun onOff(b: Boolean) = if (b) "включён" else "выключен"
 
-    private companion object {
+    internal companion object {
         /** Как именно трогать экран, одними и теми же словами везде. */
         const val TOUCH = "Один раз коротко коснись"
         const val touch = "один раз коротко коснись"
