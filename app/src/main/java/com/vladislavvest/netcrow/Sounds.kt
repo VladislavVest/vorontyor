@@ -61,6 +61,7 @@ object Sounds {
 
     fun play(s: Snd, variant: Int = if (s == Snd.CROW) (1..s.ids.size).filter { it != caw }.random().also { caw = it } else Engine.prefs.sound(s)) {
         if (pool == null || !Engine.prefs.sounds || silent) return
+        if (s == Snd.CROW && Reader.reading) return // чтение не перебиваем
         last = s to variant
         val v = LOUD[Engine.prefs.loud].second
         // нажатия и карканье каждый раз чуть разные, чтобы не надоедали

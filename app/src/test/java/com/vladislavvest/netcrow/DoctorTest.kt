@@ -37,6 +37,11 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     }
     override fun sites(): Check { sleep(1_000); return Check(net(), slow) }
     override fun router() = true
+    var saved: Pair<String, String>? = null
+    var joins = false
+    override fun homeWifi() = saved
+    override fun join(): Boolean { calls += "join"; if (joins) after(3_000) { s = home() }; return joins }
+    private fun home() = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true)
     var clockBad = false
     override fun findClock() = clockBad
     override fun clockWrong() = clockBad
@@ -269,9 +274,22 @@ class DoctorTest {
 
     @Test fun forgottenNetwork() {
         val w = World(Seen(wifiOn = true)) { full(s.wifiChecked) }.on(Ask.AT_HOME) { Act.YES }.on(Ask.LIGHT) { Act.YES }
-            .on(Ask.RED_LAMP) { Act.NO }.on(Ask.ROUTER) { Act.YES }.on(Ask.PICK_WIFI) { s = home; Act.AUTO }
+            .on(Ask.RED_LAMP) { Act.NO }.on(Ask.PICK_WIFI) { s = home; Act.AUTO }
         w.wifiJoins = false
         assertTrue(w.run().ok)
+    }
+
+    /** Вайфай включён, а к своей сети не подключается: название и пароль вписаны заранее, вопросов нет. */
+    @Test fun joinsHomeWifiItself() {
+        val w = World(Seen(wifiOn = true)) { full(s.wifiChecked) }.apply { wifiJoins = false; joins = true; saved = "Dom" to "Pass12345" }
+        assertTrue(w.run().ok); assertTrue(w.asked.isEmpty())
+        // телефон не дал: показываем пароль и ведём в список, а потом всё равно перезагружаем коробочку
+        val x = World(Seen(wifiOn = true)) { full(s.wifiChecked) }.on(Ask.AT_HOME) { Act.YES }.on(Ask.LIGHT) { Act.YES }
+            .on(Ask.RED_LAMP) { Act.NO }.on(Ask.PICK_WIFI) { Act.NO }.on(Ask.ROUTER) { Act.YES }
+        x.wifiJoins = false; x.saved = "Dom" to "Pass12345"
+        val o = x.run()
+        assertEquals(1, x.calls.count { it == "join" }); assertTrue(Ask.ROUTER in x.asked)
+        assertFalse("пароль не уходит", (o.sms + o.body + o.say).contains("Pass") || o.sms.contains("Dom"))
     }
 
     @Test fun payPage() {
@@ -347,11 +365,12 @@ class DoctorTest {
                 if (b()) "10 декабря" else null,
             ) { if (r.nextInt(12) == 0) Link.entries[r.nextInt(3)] else Link.NONE }
             w.wifiAllowed = b(); w.wifiJoins = b(); w.vpnDrops = b(); w.slow = b()
-            w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0
+            w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0; if (r.nextInt(3) == 0) w.saved = "Dom" to "Pass12345"; w.joins = b()
             val one = r.nextInt(5) == 0; if (one && b()) w.net = { Link.FULL }
             for (a in Ask.entries) w.on(a) {
                 when (a) {
-                    Ask.RED_LAMP, Ask.ONE_KIND -> listOf(Act.YES, Act.NO, Act.THIRD)[r.nextInt(3)]
+                    Ask.ONE_KIND -> if (b()) Act.YES else Act.THIRD
+                    Ask.RED_LAMP -> listOf(Act.YES, Act.NO, Act.THIRD)[r.nextInt(3)]
                     Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.PICK_WIFI, Ask.MOBILE -> if (b()) Act.NO else {
                         s = when (a) {
                             Ask.CLOCK -> { clockBad = false; s }

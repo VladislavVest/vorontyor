@@ -61,8 +61,7 @@ object Engine {
     private class Stopped : RuntimeException()
 
     @Volatile private var run = 0
-    private val answers = LinkedBlockingQueue<Act>()
-    private val consents = LinkedBlockingQueue<Boolean>()
+    private var hands: Hands? = null
     private var waitingIntent: Intent? = null
     @Volatile private var askedAt = 0L
 
@@ -112,16 +111,46 @@ object Engine {
     /** Интернет есть, не открывается что-то одно. */
     fun one() = work { it.one() }
 
-    private fun work(job: (Doctor) -> Outcome) {
+    private var tape: Tape? = null
+    private var job: ((Doctor) -> Outcome)? = null
+    private var markBefore: String? = null
+
+    /** Шаг назад: снова прошлый вопрос, его ответ отменён. Некуда, значит, на главный экран. */
+    fun back() {
+        val t = tape ?: return home()
+        val old = t.back()?.takeIf { it.isNotEmpty() } ?: return home()
+        if (t.paidAfter(old.size)) payment.mark = markBefore
+        note("Шаг назад")
+        prefs.p.edit().remove("reboot").apply()
+        work(old, job!!)
+    }
+
+    private fun work(job: (Doctor) -> Outcome) { markBefore = payment.mark; work(emptyList(), job) }
+
+    private fun work(old: List<Any?>, job: (Doctor) -> Outcome) {
         val id = ++run
-        answers.clear(); consents.clear(); askedAt = 0; waitingIntent = null
+        askedAt = 0; waitingIntent = null
         prefs.p.edit().remove("result").putBoolean("busy", true).commit()
+        val hands = Hands(id).also { this.hands = it }
+        val t = Tape(phone!!, hands, payment, old)
+        hands.tape = t; tape = t; this.job = job
+        if (old.isEmpty()) hello()
+        begin(id, t, job)
+    }
+
+    private fun hello() {
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         note("$START ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.VERSION.INCREMENTAL}, ${pi.versionName}")
+    }
+
+    private fun begin(id: Int, t: Tape, job: (Doctor) -> Outcome) {
         thread(name = "crow") {
             val o = try {
-                job(Doctor(phone!!, Hands(id), payment))
+                job(Doctor(t.phone, t.face, t.bill))
             } catch (_: Stopped) {
+                return@thread
+            } catch (_: Tape.Further) {
+                ui.post { if (id == run) back() }
                 return@thread
             } catch (e: Exception) {
                 note("Ошибка: ${e.javaClass.simpleName}: ${e.message}")
@@ -139,6 +168,7 @@ object Engine {
     /** Пока висел итог, интернет вернулся. */
     fun cameBack(was: Stage.Done) {
         if (screen !== was) return
+        tape = null
         val o = Outcome(
             true, if (was.o.needWifi) "Готово! Вайфай работает" else "Готово! Интернет работает", "Интернет вернулся, можно пользоваться.",
         )
@@ -147,9 +177,18 @@ object Engine {
         show(Stage.Done(o, now()))
     }
 
-    fun answer(a: Act) { if (screen is Stage.Asking) answers.offer(a) }
+    /** На один вопрос один ответ: второе касание подряд не достанется следующему вопросу. */
+    fun answer(a: Act) {
+        val s = screen
+        if (s !is Stage.Asking || s === answered) return
+        answered = s
+        hands?.answers?.offer(a)
+    }
+
+    private var answered: Stage? = null
 
     fun home() {
+        tape = null
         if (screen !is Stage.Done && screen !is Stage.Home) note("Остановили на полпути")
         run++
         prefs.p.edit().remove("result").remove("reboot").putBoolean("busy", false).apply()
@@ -159,10 +198,10 @@ object Engine {
     /** Вопрос, на который не ответили полчаса, уже никому не нужен. */
     fun dropStale() { if (screen is Stage.Asking && now() - screen.at > 30 * 60_000) home() }
 
-    fun consentAnswer(ok: Boolean) { consents.offer(ok) }
+    fun consentAnswer(ok: Boolean) { hands?.consents?.offer(ok) }
 
     /** internal ради снимков экранов в тестах. */
-    internal fun show(v: Stage) { screen = v; page = 0; onChange?.invoke() }
+    internal fun show(v: Stage, from: Int = 0) { screen = v; page = from; onChange?.invoke() }
 
     /** Телефон может и не пустить, тогда человек вернётся сам, как написано на экране. */
     private fun comeBack() {
@@ -174,6 +213,9 @@ object Engine {
     }
 
     private class Hands(private val id: Int) : Face {
+        lateinit var tape: Tape
+        val answers = LinkedBlockingQueue<Act>()
+        val consents = LinkedBlockingQueue<Boolean>()
         private fun alive() { if (id != run) throw Stopped() }
 
         override fun work(pic: Pic, title: String, body: String, ms: Long) {
@@ -185,7 +227,9 @@ object Engine {
         override fun ask(q: Question, done: () -> Boolean): Act {
             alive()
             answers.clear()
-            ui.post { if (id == run) show(Stage.Asking(q, now())) }
+            // вернулись к вопросу по шагам: показываем последний шаг, с которого ушли
+            val from = if (tape.returned) maxOf(q.steps.size - 1, 0) else 0
+            ui.post { if (id == run) show(Stage.Asking(q, now()), from) }
             while (true) {
                 alive()
                 val a = answers.poll(300, TimeUnit.MILLISECONDS) ?: if (done()) Act.AUTO else continue
@@ -253,7 +297,7 @@ object Engine {
     fun report(): String {
         val day = SimpleDateFormat("dd.MM HH:mm:ss", Locale.ROOT)
         var all = synchronized(log) { log.joinToString("\n") { day.format(Date(it.substringBefore('|').toLong())) + " " + it.substringAfter('|') } }
-        for (x in listOf(prefs.helper, prefs.helperPhone, prefs.ispPhone, prefs.contract)) if (x.length > 1) all = all.replace(x, "***")
+        for (x in listOf(prefs.helper, prefs.helperPhone, prefs.ispPhone, prefs.contract, prefs.wifiName, prefs.wifiPass)) if (x.length > 1) all = all.replace(x, "***")
         all = all.replace(Regex("(надо было|срок был) \\d+ [а-я]+"), "$1 ***").replace(Regex("\\+?\\d[\\d ()-]{8,}\\d"), "***")
         return all.ifEmpty { "Пока пусто: ворон ещё ничего не чинил." }
     }

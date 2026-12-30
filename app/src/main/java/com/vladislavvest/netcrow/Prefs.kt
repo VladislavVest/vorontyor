@@ -14,6 +14,9 @@ class Prefs(val p: SharedPreferences) {
     var helperPhone by text("helper_phone")
     var ispPhone by text("isp_phone")
     var contract by text("contract")
+    /** Название и пароль домашнего вайфая. Только в телефоне: в записи и сообщения не попадают. */
+    var wifiName by text("wifi_name")
+    var wifiPass by text("wifi_pass")
     var theme: Theme
         get() = Theme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: Theme.AUTO
         set(v) = p.edit().putString("theme", v.name).apply()
@@ -53,6 +56,11 @@ class Payment(private val p: SharedPreferences, private val today: () -> LocalDa
             // что было до настройки, считаем оплаченным: иначе ворон сразу обвинит зря
             p.edit().putInt("pay_day", v).putString("pay_done", today().toString()).apply()
         }
+
+    /** Отметка об оплате как есть: чтобы «Шаг назад» мог её вернуть. */
+    var mark: String?
+        get() = p.getString("pay_done", null)
+        set(v) = p.edit().putString("pay_done", v).apply()
 
     private fun done(): LocalDate = p.getString("pay_done", null)?.let(LocalDate::parse) ?: LocalDate.MIN
     private fun inMonth(d: LocalDate) = d.withDayOfMonth(minOf(day, d.lengthOfMonth()))

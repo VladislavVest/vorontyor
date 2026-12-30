@@ -61,8 +61,7 @@ class SoundsActivity : Activity() {
             build(again())
         }
         card("Карканье, каждый раз другое", listOf("Каркни"), -1) { Sounds.play(Snd.CROW) }
-        col.addView(button(look, "Назад", false) { finish() }, full(16))
-        val scroll = page(look, col)
+        val scroll = page(look, col, backBar(look) { finish() })
         again = { scroll.scrollY }
         scroll.post { scroll.scrollTo(0, scrollTo) }
     }

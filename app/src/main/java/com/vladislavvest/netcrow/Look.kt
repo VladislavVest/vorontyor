@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -106,7 +107,7 @@ fun Context.full(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTEN
 
 /** Нажатие мимо кнопок и подложек достаётся фону. Прокрутке не мешает: сами касания не забираем. */
 @SuppressLint("ClickableViewAccessibility") // украшение, ничего важного за ним нет
-private fun touchBack(scroll: ScrollView, drift: Drift) {
+private fun touchBack(scroll: ScrollView, box: View, drift: Drift) {
     fun covered(v: View, x: Float, y: Float): Boolean {
         if (v.visibility != View.VISIBLE || x < 0 || y < 0 || x >= v.width || y >= v.height) return false
         if (v.isClickable || v.background is GradientDrawable && (v.background as GradientDrawable).gradientType != GradientDrawable.RADIAL_GRADIENT) return true
@@ -115,15 +116,38 @@ private fun touchBack(scroll: ScrollView, drift: Drift) {
     val taps = GestureDetector(scroll.context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val inside = scroll.getChildAt(0)
-            if (!covered(inside, e.x, e.y + scroll.scrollY) && drift.tap(e.x, e.y)) Sounds.play(Snd.TAP)
+            if (!covered(inside, e.x, e.y + scroll.scrollY) && drift.tap(e.x, e.y + box.top)) Sounds.play(Snd.TAP)
             return false
         }
     })
     scroll.setOnTouchListener { _, e -> taps.onTouchEvent(e); false }
 }
 
-/** Фон темы на весь экран и прокрутка поверх. */
-fun Activity.page(look: Look, content: View): ScrollView {
+/** Кнопка в верхней полоске: значок и слово. */
+fun Context.barButton(look: Look, text: String, icon: Int, press: () -> Unit): Button = button(look, text, false, press).apply {
+    textSize = 17f
+    minHeight = dp(50); minimumHeight = dp(50)
+    setPadding(dp(12), dp(4), dp(10), dp(4))
+    compoundDrawablePadding = dp(6)
+    setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+    compoundDrawableTintList = ColorStateList.valueOf(if (look.dark) 0xFFF08A35.toInt() else look.main)
+}
+
+/** Верхняя полоска стоит на месте, когда экран прокручивают: слева «Шаг назад», справа «Подсказки», всегда там же. */
+fun Context.bar(left: View?, right: View?) = LinearLayout(this).apply {
+    setPadding(dp(16), dp(6), dp(16), dp(6))
+    gravity = Gravity.CENTER_VERTICAL
+    for ((i, v) in listOf(left, right).withIndex()) addView(
+        FrameLayout(context).apply { if (v != null) addView(v, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) },
+        LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i == 1) leftMargin = dp(12) },
+    )
+}
+
+fun Activity.backBar(look: Look, right: View? = null, back: () -> Unit) =
+    bar(barButton(look, "Шаг назад", R.drawable.ic_back) { Sounds.play(Snd.TAP); back() }, right)
+
+/** Фон темы на весь экран, полоска наверху и прокрутка под ней. */
+fun Activity.page(look: Look, content: View, top: View): ScrollView {
     // кнопки громкости сразу крутят наш звук, а не звонок
     volumeControlStream = AudioManager.STREAM_MUSIC
     window.statusBarColor = look.back
@@ -136,6 +160,7 @@ fun Activity.page(look: Look, content: View): ScrollView {
         isFillViewport = true
         addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
+    val box = FrameLayout(this).apply { addView(scroll, MATCH_PARENT, MATCH_PARENT) }
     setContentView(
         FrameLayout(this).apply {
             setBackgroundColor(look.back)
@@ -144,9 +169,13 @@ fun Activity.page(look: Look, content: View): ScrollView {
                 val drift = Drift(context, look.air, back)
                 addView(back, MATCH_PARENT, MATCH_PARENT)
                 addView(drift, MATCH_PARENT, MATCH_PARENT)
-                touchBack(scroll, drift)
+                touchBack(scroll, box, drift)
             }
-            addView(scroll, MATCH_PARENT, MATCH_PARENT)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(top, MATCH_PARENT, WRAP_CONTENT)
+                addView(box, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            }, MATCH_PARENT, MATCH_PARENT)
         },
     )
     return scroll
@@ -158,4 +187,30 @@ fun count(n: Long, one: String, few: String, many: String) = "$n " + when {
     n % 10 == 1L -> one
     n % 10 in 2..4 -> few
     else -> many
+}
+
+fun Context.input(look: Look, name: String, value: String, type: Int, empty: String = ""): EditText = EditText(this).apply {
+    setText(value)
+    inputType = type
+    hint = empty
+    setHintTextColor(look.ink and 0xFFFFFF or 0x99000000.toInt())
+    textSize = 21f
+    setTextColor(look.ink)
+    background = rounded(look.quiet or 0xFF000000.toInt(), 12)
+    setPadding(dp(12), dp(10), dp(12), dp(10))
+    contentDescription = name
+}
+
+/** Небольшая кнопка «Прочитать вслух». Пока читает, она же останавливает. Прячется, если русского голоса нет. */
+fun Context.sayButton(look: Look, text: () -> String): Button {
+    lateinit var b: Button
+    b = barButton(look, "Прочитать вслух", R.drawable.ic_say) { if (Reader.reading) Reader.stop() else Reader.read(text()) }
+    b.background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(look.quiet), null)
+    b.setPadding(dp(14), dp(4), dp(16), dp(4))
+    return b
+}
+
+fun Button.sayState() {
+    visibility = if (Reader.ready == true) View.VISIBLE else View.GONE
+    text = if (Reader.reading) "Хватит читать" else "Прочитать вслух"
 }

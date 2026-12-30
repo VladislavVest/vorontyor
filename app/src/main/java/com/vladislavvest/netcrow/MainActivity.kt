@@ -41,6 +41,9 @@ class MainActivity : Activity() {
     private lateinit var rest: TextView
     private lateinit var buttons: LinearLayout
     private lateinit var gear: ImageView
+    private lateinit var back: View
+    private lateinit var hints: View
+    private lateinit var say: android.widget.Button
     private lateinit var scroll: ScrollView
     private lateinit var more: TextView
     private var shown: Stage? = null
@@ -61,6 +64,8 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             time()
+            // пока идут к коробочке, экран не гаснет, но и всю ночь не горит
+            if (Engine.screen is Stage.Asking && Engine.now() - turnedAt > 10 * 60_000) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // сеть на главном экране сменилась, значит, и слова должны смениться
             if (ticks++ % 2 == 0) when (val s = Engine.screen) { is Stage.Home -> watch(); is Stage.Done -> guard(s); else -> {} }
             ui.postDelayed(this, 500)
@@ -71,6 +76,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         Engine.start(this)
         Sounds.init(this)
+        Reader.init(this)
         build()
         if (!Engine.prefs.setupDone) {
             Engine.prefs.setupDone = true
@@ -87,6 +93,7 @@ class MainActivity : Activity() {
         Engine.dropStale()
         Engine.onChange = ::draw
         Update.onChange = { if (updating) updatePage() else if (Engine.screen is Stage.Home && !aside) { shown = null; draw() } }
+        Reader.onChange = { say.sayState() }
         Update.check(this)
         Engine.askSystem = {
             @Suppress("DEPRECATION")
@@ -103,6 +110,8 @@ class MainActivity : Activity() {
         ui.removeCallbacksAndMessages(null)
         Engine.onChange = null
         Update.onChange = null
+        Reader.onChange = null
+        Reader.stop()
         Engine.askSystem = null
         super.onPause()
     }
@@ -113,10 +122,13 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onBackPressed() = goBack()
+
+    /** Кнопка «Шаг назад» и системная «назад» делают одно и то же. */
+    private fun goBack() {
         when (Engine.screen) {
-            is Stage.Asking -> if (Engine.page != 0) turn(if (Engine.page == Engine.HELP) 0 else Engine.page - 1) else Engine.home()
-            is Stage.Done -> if (aside) { aside = false; shown = null; draw() } else Engine.home()
+            is Stage.Asking -> if (Engine.page != 0) turn(if (Engine.page == Engine.HELP) 0 else Engine.page - 1) else Engine.back()
+            is Stage.Done -> if (aside) { aside = false; shown = null; draw() } else Engine.back()
             is Stage.Work -> moveTaskToBack(true)
             is Stage.Home -> if (aside) { shown = null; draw() } else @Suppress("DEPRECATION") super.onBackPressed()
         }
@@ -161,6 +173,8 @@ class MainActivity : Activity() {
             addView(step, full(4))
             addView(body, full(8))
         }
+        say = sayButton(look, ::speech)
+        text.addView(say, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL })
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             progressTintList = ColorStateList.valueOf(if (look.dark) 0xFFF08A35.toInt() else look.main)
@@ -178,23 +192,30 @@ class MainActivity : Activity() {
             setImageResource(R.drawable.ic_gear)
             imageTintList = ColorStateList.valueOf(look.ink)
             // на рисованном фоне шестерёнка терялась бы среди веток
-            if (look.picture != 0) background = rounded(look.card, 26) else alpha = .6f
-            contentDescription = "Настройки"
+            if (look.picture != 0) background = rounded(look.card, 26)
+            contentDescription = "Для помощника"
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+            setOnClickListener { if (Engine.now() - turnedAt > 600) { Sounds.play(Snd.TAP); gate() } }
         }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
             setPadding(dp(20), 0, dp(20), dp(24))
-            addView(gear, LinearLayout.LayoutParams(dp(52), dp(52)).apply { gravity = Gravity.END })
             addView(bubble, full(0))
             addView(stage, LinearLayout.LayoutParams(MATCH_PARENT, dp(230)))
             addView(text, full(8))
             addView(buttons, full(10))
         }
-        scroll = page(look, col)
+        back = barButton(look, "Шаг назад", R.drawable.ic_back) { if (Engine.now() - turnedAt > 600) { Sounds.play(Snd.TAP); goBack() } }
+        hints = barButton(look, "Подсказки", R.drawable.ic_book) { Sounds.play(Snd.TAP); openHints() }
+        // на главном экране назад некуда, на этом месте шестерёнка
+        val left = FrameLayout(this).apply {
+            addView(back, MATCH_PARENT, WRAP_CONTENT)
+            addView(gear, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.START or Gravity.CENTER_VERTICAL))
+        }
+        scroll = page(look, col, bar(left, hints))
+        scroll.viewTreeObserver.addOnPreDrawListener { !fit() }
         more = label(look, 18f, true).apply {
             this.text = "Ниже есть ещё. Проведи пальцем снизу вверх"
             background = rounded(look.card or 0xFF000000.toInt(), 0)
@@ -204,7 +225,7 @@ class MainActivity : Activity() {
         }
         (scroll.parent as FrameLayout).addView(more, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> peek() }
-        col.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll.post(::peek) }
+        col.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll.post { fit(); peek() } }
     }
 
     private fun draw() {
@@ -217,9 +238,8 @@ class MainActivity : Activity() {
         step.visibility = View.GONE
         aside = false
         updating = false
-        gear.visibility = if (s is Stage.Home) View.VISIBLE else View.GONE
         val busy = s is Stage.Work
-        if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (busy || s is Stage.Asking) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         when (s) {
             is Stage.Home -> home()
@@ -228,6 +248,7 @@ class MainActivity : Activity() {
             is Stage.Done -> done(s.o)
         }
         time()
+        top()
         scroll.scrollTo(0, 0)
     }
 
@@ -238,9 +259,8 @@ class MainActivity : Activity() {
             pic(Pic.ASK)
             say("Попробуем по-другому", q.help)
             q.open?.let { (name, what) -> add(name, true) { open(what) } }
-            add("Вернуться назад", false) { turn(0) }
+            if (q.open == null) add(q.steps[0].next, true) { turn(1) }
             add("Всё равно не получается", false) { Engine.answer(Act.NO) }
-            words(q)
             return
         }
         val n = q.steps.size
@@ -258,21 +278,30 @@ class MainActivity : Activity() {
         if (last) q.third?.let { add(it, false) { Engine.answer(Act.THIRD) } }
         if (q.help != null) add(cant, false) { turn(Engine.HELP) }
         if (q.no != null && (q.help == null || q.no != cant)) add(q.no, false) { Engine.answer(Act.NO) }
-        if (page > 0) add("Шаг назад", false) { turn(page - 1) }
-        words(q)
     }
 
-    /** Слово на экране может быть незнакомым. Подсказка открывается поверх, шаг не теряется. */
-    private fun words(q: Question) { Word.of(q.id).let { if (it.isNotEmpty()) small { WordsActivity.open(this, it) } } }
-
-    private fun small(press: () -> Unit) {
-        val since = Engine.now()
-        val b = button(look, "Что это такое?", false) { if (Engine.now() - since > 600) { Sounds.play(Snd.TAP); press() } }
-        b.textSize = 18f
-        b.minHeight = dp(48)
-        b.minimumHeight = dp(48)
-        buttons.addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(12); gravity = Gravity.CENTER_HORIZONTAL })
+    /** Что наверху: на главном шестерёнка, дальше «Шаг назад». Пока ворон работает сам, полоска пустая. */
+    private fun top() {
+        Reader.stop()
+        say.sayState()
+        val s = Engine.screen
+        val home = s is Stage.Home && !aside
+        turnedAt = Engine.now()
+        gear.visibility = if (home) View.VISIBLE else View.GONE
+        back.visibility = if (home) View.GONE else if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
+        hints.visibility = if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
     }
+
+    private var turnedAt = 0L
+
+    /** Открываются поверх, шаг не теряется. Слово с этого экрана показываем сразу. */
+    private fun openHints() = WordsActivity.open(
+        this, when (val s = Engine.screen) {
+            is Stage.Asking -> Word.of(s.q.id)
+            is Stage.Done -> if (s.o.isp) listOf(Word.PROVIDER, Word.ROUTER) else emptyList()
+            else -> emptyList()
+        },
+    )
 
     private fun turn(page: Int) { Engine.page = page; shown = null; draw() }
 
@@ -315,9 +344,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun home() { homeButtons(); small { WordsActivity.open(this) } }
-
-    private fun homeButtons() {
+    private fun home() {
         pic(Pic.HELLO)
         val s = Engine.phone!!.look()
         val h = hello(s, wifiNet).also { greeting = it }
@@ -328,7 +355,7 @@ class MainActivity : Activity() {
             add("Уже оплатили", false) { Engine.payment.paid(); PayReminder.schedule(this); shown = null; draw() }
             return
         }
-        say(h.title, h.body)
+        say(h.title, h.body + if (h.fine) "" else "\n\nНичего не сломаешь, и это бесплатно.")
         if (h.fine) {
             add("Открыть Яндекс", true) { yandex() }
             add(ONE, false) { Engine.one() }
@@ -393,6 +420,22 @@ class MainActivity : Activity() {
         add("Закрыть", false) { Engine.home() }
     }
 
+    /** Настройки за дверкой: случайно туда не попасть и ничего не сбить. */
+    private fun gate() {
+        clean()
+        pic(Pic.HELLO)
+        say("Это для помощника", "Здесь настройки. Их меняет тот, кто помогает тебе с телефоном.\n\nТебе сюда не нужно: я и так всё умею.")
+        add("Вернуться к ворону", true) { shown = null; draw() }
+        add("Я помощник, открыть", false) { startActivity(Intent(this, SettingsActivity::class.java)) }
+    }
+
+    /** Что читать вслух: заголовок, текст и какие есть ответы. */
+    private fun speech(): String {
+        val names = (0 until buttons.childCount).map { (buttons.getChildAt(it) as TextView).text.toString() }
+        return listOf(title.text, step.text.takeIf { step.visibility == View.VISIBLE } ?: "", body.text).joinToString("\n") +
+            if (names.isEmpty()) "" else "\nНиже кнопки: " + names.joinToString(", ") + "."
+    }
+
     /** Обновление предлагаем только тогда, когда интернет есть, и тоже по шагам. */
     private fun updatePage() {
         val f = Update.fresh ?: return
@@ -414,7 +457,7 @@ class MainActivity : Activity() {
         add("Позже", false) { Engine.prefs.updateLater = System.currentTimeMillis() + 3 * 86_400_000L; shown = null; draw() }
     }
 
-    private fun clean() { aside = true; bubble.visibility = View.GONE; buttons.removeAllViews(); scroll.scrollTo(0, 0) }
+    private fun clean() { aside = true; top(); bubble.visibility = View.GONE; buttons.removeAllViews(); scroll.scrollTo(0, 0) }
 
     /** Сначала рассказываем, что будет на экране телефона, потому что там нас уже не видно. */
     private fun callTo(name: String, number: String, words: String) {
@@ -426,7 +469,6 @@ class MainActivity : Activity() {
                 if (words.isEmpty()) "3. Расскажи, что не работает интернет." else "3. Ответит робот? Скажи ему: «Оператор».\n4. Когда ответит человек, скажи: «$words».",
         )
         add("Набрать номер", true) { dial(number) }
-        add("Назад", false) { shown = null; draw() }
     }
 
     private fun writeTo(text: String) {
@@ -435,10 +477,9 @@ class MainActivity : Activity() {
         say(
             "Отправим сообщение", (if (Engine.prefs.helperPhone.isEmpty()) "1. Один раз коротко коснись большой кнопки ниже. Откроется сообщение, текст уже написан.\n2. Наверху впиши номер или имя того, кто поможет.\n3. "
             else "1. Один раз коротко коснись большой кнопки ниже. Откроется сообщение, оно уже написано.\n2. ") +
-                "Справа от текста найди стрелку или самолётик. Один раз коротко коснись, и сообщение уйдёт. Второй раз отправлять не нужно.",
+                "Справа от текста найди стрелку или самолётик. Один раз коротко коснись, и сообщение уйдёт. Второй раз отправлять не нужно.\n\nСтоит оно как обычная СМС.",
         )
         add("Открыть сообщение", true) { message(text) }
-        add("Назад", false) { shown = null; draw() }
     }
 
     private fun say(t: String, b: String) {
@@ -447,12 +488,19 @@ class MainActivity : Activity() {
         // пункты по порядку удобнее читать от левого края
         val list = "1. " in b
         body.gravity = if (list) Gravity.START else Gravity.CENTER
-        // где много читать, ворон становится меньше, чтобы кнопка была видна без прокрутки
-        val small = list && crow.visibility == View.VISIBLE
-        stage.layoutParams = stage.layoutParams.apply { height = dp(if (small) 140 else 230) }
-        crow.layoutParams = crow.layoutParams.apply { width = dp(if (small) 135 else 200); height = width }
-        stage.background?.alpha = if (small) 0 else 255
         scroll.post(::peek)
+    }
+
+    /** Не влезает: ворон уступает место тексту и кнопкам, чтобы не прокручивать. true, если размер поменяли. */
+    private fun fit(): Boolean {
+        if (scroll.height == 0 || buttons.height == 0 && buttons.childCount > 0 || bubble.visibility == View.VISIBLE) return false
+        val rest = buttons.bottom + dp(24) - stage.height
+        val h = (scroll.height - rest).coerceIn(dp(if (demo != null) 150 else 110), dp(230))
+        if (h == stage.layoutParams.height) return false
+        stage.layoutParams = stage.layoutParams.apply { height = h }
+        crow.layoutParams = crow.layoutParams.apply { height = h * 200 / 230; width = height }
+        stage.background?.alpha = if (h < dp(200)) 0 else 255
+        return true
     }
 
     /** Не все догадаются, что экран прокручивается: пока внизу спрятана кнопка, говорим об этом. */
@@ -477,7 +525,7 @@ class MainActivity : Activity() {
         crow.visibility = if (shade) View.GONE else View.VISIBLE
         if (shade) {
             demo = ShadeDemo(this, p, look)
-            stage.addView(demo, FrameLayout.LayoutParams(MATCH_PARENT, dp(225), Gravity.CENTER))
+            stage.addView(demo, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
             return
         }
         crow.show(

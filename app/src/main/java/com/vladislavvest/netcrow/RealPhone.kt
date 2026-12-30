@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities as Cap
+import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
@@ -64,6 +65,24 @@ class RealPhone(private val ctx: Context) : Phone {
         wifi.setWifiEnabled(on)
     } catch (_: SecurityException) {
         false
+    }
+
+    override fun homeWifi() = Prefs(ctx).let { if (it.wifiName.isEmpty()) null else it.wifiName to it.wifiPass }
+
+    /**
+     * Работает только при targetSdk 28 и ниже, разрешение на местоположение не нужно.
+     * Если сеть уже сохранил сам телефон, чужому приложению её не отдают: тогда просим хотя бы подключиться ещё раз.
+     */
+    @Suppress("DEPRECATION")
+    override fun join(): Boolean {
+        val (name, pass) = homeWifi() ?: return false
+        return try {
+            val id = wifi.addNetwork(WifiConfiguration().apply {
+                SSID = "\"$name\""
+                if (pass.isEmpty()) allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE) else preSharedKey = "\"$pass\""
+            })
+            if (id >= 0) wifi.enableNetwork(id, true) else wifi.reconnect()
+        } catch (_: Exception) { false }
     }
 
     override fun ownVpn(): String {

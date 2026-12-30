@@ -115,7 +115,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         )
         if (wifiOnly) {
             face.sleep(2_500) // успеть прочитать
-            return wifiOn() ?: portal() ?: wifiRestart() ?: portal() ?: atHome() ?: failed()
+            return wifiOn() ?: portal() ?: wifiRestart() ?: join() ?: portal() ?: atHome() ?: failed()
         }
         val c = check(3_000)
         if (c.link == Link.FULL && c.slow && s.vpn) {
@@ -125,7 +125,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         if (c.link == Link.FULL) return working()
         if (c.link == Link.LIMITED && !s.vpn && !phone.look().ownDns) return limited()
 
-        return plane() ?: clock() ?: vpnFirst() ?: wifiOn() ?: vpn() ?: portal() ?: wifiRestart() ?: dns() ?: portal() ?: atHome() ?: mobile() ?: failed()
+        return plane() ?: clock() ?: vpnFirst() ?: wifiOn() ?: vpn() ?: portal() ?: wifiRestart() ?: join() ?: dns() ?: portal() ?: atHome() ?: mobile() ?: failed()
     }
 
     /**
@@ -140,9 +140,9 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         val site = face.ask(
             Question(
                 Ask.ONE_KIND, Pic.ASK, "Что не открывается?", "Остальной интернет работает, я проверил. $TOUCH нужной кнопки.",
-                yes = "Программа", third = "Сайт", no = "Назад",
+                yes = "Программа", third = "Сайт",
             ),
-        ) { false }.also { if (it == Act.NO) return working() } == Act.THIRD
+        ) { false } == Act.THIRD
 
         if (phone.look().vpn && oneVpn()) {
             did += VPN_OFF
@@ -212,7 +212,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
                 Tip("Теперь открой ту программу снова: найди её значок и $touch. Подожди полминуты и вернись ко мне. Открылось?"),
             ),
             help = "Значит, на твоём телефоне по-другому. Прочитай до конца, потом делай:\n\n1. Поставь палец на самый низ экрана, туда, где тонкая полоска.\n" +
-                "2. Веди палец вверх до середины экрана и немного подержи. Появятся картинки открытых программ.\n3. Найди нужную и смахни её пальцем вверх. Она исчезнет.\n4. Вернись ко мне и коснись «Вернуться назад».",
+                "2. Веди палец вверх до середины экрана и немного подержи. Появятся картинки открытых программ.\n3. Найди нужную и смахни её пальцем вверх. Она исчезнет.\n4. Вернись ко мне.",
         ),
     ) { false } == Act.YES
 
@@ -413,6 +413,16 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         return after("Вайфай завис, я его перезапустил.")
     }
 
+    /** Вайфай включён, а к своей сети телефон не подключился: пробуем сами, если название и пароль вписали заранее. */
+    private fun join(): Outcome? {
+        if (!phone.look().wifiOn || phone.look().wifiConnected || phone.homeWifi() == null) return null
+        face.work(Pic.FIX, "Подключаюсь к вайфаю…", "Прошу телефон найти твой домашний вайфай.", 25_000)
+        val ok = phone.join()
+        face.note("Подключить свой вайфай: телефон ${if (ok) "принял" else "отказал"}")
+        if (!waitFor(if (ok) 20_000 else 5_000) { phone.look().wifiConnected }) return null
+        return after("Телефон отключился от твоего вайфая, я подключил его снова.")
+    }
+
     private fun dns(): Outcome? {
         val s = phone.look()
         if (!s.ownDns || !s.anyNetwork) return null
@@ -479,8 +489,9 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
 
         lamp()?.let { return it }
         if (dark) return null
-        router()?.let { return it }
+        // коробочка горит, а телефон к ней не подключён: это быстрее, чем перезагружать
         pickWifi()?.let { return it }
+        router()?.let { return it }
         money()
         return null
     }
@@ -520,7 +531,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
                 Ask.PLUG, Pic.PLUG, "Проверь розетку",
                 "", yes = "Загорелась!", no = "Не могу", early = true,
                 steps = listOf(
-                    Tip("От коробочки с рожками идёт провод к розетке. Найди вилку на его конце. Вынь её и воткни обратно, до самого конца. Подожди немного: лампочка загорелась?", next = "Не горит, дальше"),
+                    Tip("От коробочки с рожками идёт провод к розетке. Найди вилку на его конце. Вынь её и воткни обратно, до самого конца. Подожди немного: лампочка загорелась?\n\nПогас телевизор? Не та вилка, верни её на место и ищи другую.", next = "Не горит, дальше"),
                     Tip("Теперь посмотри, где этот же провод входит в саму коробочку. Там круглый кончик. Надави на него, чтобы вошёл до конца. Лампочка загорелась?", next = "Не горит, дальше"),
                     Tip("Иногда на коробочке сзади есть кнопка включения, размером с ноготь. Если она есть, надави на неё один раз. Совсем крошечную дырочку с кнопкой внутри не трогай! Лампочка загорелась?", next = "Не горит, дальше"),
                     Tip("Последнее. Воткни вилку в другую розетку, где точно есть ток, например где стоит лампа или чайник. Подожди минуту. Если не горит и там, коснись «Не могу», и я подскажу, что дальше."),
@@ -543,7 +554,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
                 "", yes = "Готово, всё включено", no = "Не могу",
                 steps = listOf(
                     Tip("Коробочка могла зависнуть. Дадим ей отдохнуть, это безопасно.\n\nПодойди к коробочке с рожками. Найди провод, который идёт от неё к розетке. На его конце вилка.", Pic.BOX, "Вижу вилку, дальше"),
-                    Tip("Вынь эту вилку из розетки. Держись за вилку, а не за провод. Лампочки на коробочке погаснут. Остальные провода не трогай."),
+                    Tip("Вынь эту вилку из розетки. Держись за вилку, а не за провод. Лампочки на коробочке погаснут.\n\nПогас телевизор или что-то ещё? Ничего страшного, это не та вилка. Верни её на место и ищи другую."),
                     Tip("Рядом есть вторая коробочка с лампочками? Вынь из розетки и её вилку. Если второй коробочки нет, просто иди дальше."),
                     Tip("Теперь медленно сосчитай вслух до десяти: один, два, три… Спешить не надо.", Pic.WAIT, "Десять! Дальше"),
                     Tip("Если вторая коробочка есть, сначала воткни обратно её вилку. Если нет, просто иди дальше.", Pic.PLUG),
@@ -574,17 +585,25 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
 
     private fun pickWifi(): Outcome? {
         if (phone.look().wifiConnected) return null
+        val (name, pass) = phone.homeWifi() ?: ("" to "")
+        val list = "Прочитай до конца, потом делай:\n\n" +
+            "1. $TOUCH большой кнопки ниже. Откроется список названий.\n" +
+            (if (name.isEmpty()) "2. Найди там своё. Оно написано на наклейке снизу коробочки с рожками, рядом со словом SSID или Wi-Fi.\n"
+            else "2. Найди там своё: «$name».\n") +
+            "3. $TOUCH этого названия.\n" +
+            if (pass.isEmpty()) "4. Телефон спросит пароль? Он на той же наклейке, рядом со словом «Пароль», Password или Key."
+            else "4. Телефон спросит пароль? Впиши тот, что на твоей бумажке. Потом коснись «Подключиться»."
         val a = face.ask(
             Question(
-                Ask.PICK_WIFI, Pic.ASK, "Выбери свой вайфай",
-                "Прочитай до конца, потом делай:\n\n" +
-                    "1. $TOUCH большой кнопки ниже. Откроется список названий.\n" +
-                    "2. Найди там своё. Оно написано на наклейке снизу коробочки с рожками, рядом со словом SSID или Wi-Fi.\n" +
-                    "3. $TOUCH этого названия.\n" +
-                    "4. Телефон спросит пароль? Он на той же наклейке, рядом со словом «Пароль», Password или Key.",
+                Ask.PICK_WIFI, Pic.ASK, "Выбери свой вайфай", if (pass.isEmpty()) list else "",
                 no = "Не получается", open = "Открыть список" to Open.WIFI_LIST,
-                help = "Пароль пиши точь-в-точь как на наклейке: большие буквы большими, маленькие маленькими.\n\n" +
-                    "Названия нет в списке? Подойди ближе к коробочке и подожди минуту. Наклейки нет или пароль не подходит? Тогда коснись «Всё равно не получается», позовём помощь.",
+                steps = if (pass.isEmpty()) emptyList() else listOf(
+                    Tip("Телефон может спросить пароль от вайфая. Вот он:\n\n$pass\n\nЗапиши его на бумажку точь-в-точь: большие буквы большими, маленькие маленькими.", next = "Записано, дальше"),
+                    Tip(list),
+                ),
+                help = "Пишет «Неверный пароль»? Впиши ещё раз, не спеша: большие буквы большими, маленькие маленькими.\n\n" +
+                    "Названия нет в списке? Подойди ближе к коробочке и подожди минуту.\n\n" +
+                    "Не вышло? Коснись «Всё равно не получается», я знаю, что делать дальше.",
             ),
         ) { phone.look().wifiConnected }
         if (a != Act.AUTO) return null

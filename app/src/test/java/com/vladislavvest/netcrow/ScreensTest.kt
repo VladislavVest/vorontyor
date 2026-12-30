@@ -52,7 +52,7 @@ class ScreensTest {
         ctx.getSharedPreferences("crow", 0).edit().clear().putBoolean("setup_done", true).commit()
         Engine.phone = fake
         Engine.load(ctx)
-        Update.fresh = null; Update.quiet = true
+        Update.fresh = null; Update.quiet = true; Reader.ready = false
         ShadowVpnService.setPrepareResult(null)
     }
 
@@ -137,11 +137,11 @@ class ScreensTest {
         press("Позвонить провайдеру"); assertTrue(has("зелёной трубки") && has("Оператор")); shot("24_call")
         press("Набрать номер")
         assertEquals(Intent.ACTION_DIAL, shadowOf(c.get()).nextStartedActivity.action)
-        press("Назад"); press("Написать другу\nИра"); shot("25_sms"); press("Открыть сообщение")
+        press("Шаг назад"); press("Написать другу\nИра"); shot("25_sms"); press("Открыть сообщение")
         val sms = shadowOf(c.get()).nextStartedActivity
         assertEquals(Intent.ACTION_SENDTO, sms.action)
         assertEquals("Нет интернета. Роутер перезагружали, горит красная лампочка.", sms.getStringExtra("sms_body"))
-        press("Назад"); press("Позвонить другу\nИра"); press("Набрать номер")
+        press("Шаг назад"); press("Позвонить другу\nИра"); press("Набрать номер")
         assertEquals("tel:%2B70000000000", shadowOf(c.get()).nextStartedActivity.dataString)
         c.pause().resume(); idle()
         assertTrue("кнопка никуда не девается", texts().contains("Написать другу\nИра"))
@@ -198,7 +198,7 @@ class ScreensTest {
         assertTrue("интернета ещё нет", has("Сам не справился"))
         net = { Link.FULL }
         await("Готово! Интернет работает", 30)
-        assertEquals("Открыть Яндекс", views(c.get().window.decorView).filterIsInstance<Button>().first { it.isShown }.text)
+        assertEquals("Открыть Яндекс", views(c.get().window.decorView).filterIsInstance<Button>().first { it.isShown && it.text.toString() !in listOf("Шаг назад", "Подсказки") }.text)
         shot("62_back")
         // чиним вайфай, а сайты и так открываются через мобильный: рано радоваться
         seen = Seen(wifiOn = true, sim = true, mobileConnected = true, mobileChecked = true)
@@ -255,7 +255,7 @@ class ScreensTest {
         }
         for (f in listOf(1.3f, 2f)) {
             RuntimeEnvironment.setFontScale(f)
-            Engine.prefs.theme = Theme.FOREST
+            Engine.prefs.theme = Theme.FOREST; Reader.ready = true
             Engine.prefs.ispPhone = "88000000000"; Engine.prefs.helperPhone = "1"
             Engine.show(Stage.Home(Engine.now())); launch(); check("80_home_$f")
             Engine.show(Stage.Done(Outcome(false, "Сам не справился", "Выключили и включили, но красная лампочка горит.", "Нет интернета.", isp = true), Engine.now())); idle(); check("81_fail_$f")
@@ -277,7 +277,7 @@ class ScreensTest {
 
     /** Все настоящие вопросы Doctor, все шаги и запасные пути: видно кнопку, шаги листаются, на узком экране ничего не рвётся. */
     @Test fun everyQuestionStepByStep() {
-        val all = QUESTIONS
+        val all = QUESTIONS; Reader.ready = true
         assertTrue("собрали не все: ${Ask.entries - all.keys}", all.size >= Ask.entries.size)
         launch()
         for ((id, q) in all) {
@@ -287,7 +287,7 @@ class ScreensTest {
             if (q.steps.size > 1) { press("Шаг назад"); assertTrue(has("Шаг ${q.steps.size - 1} из")); press(q.steps[q.steps.size - 2].next) }
             if (q.help != null) {
                 press("Не получается"); assertTrue(has(q.help!!.take(20))); shot("90_${id.ordinal}_help")
-                q.open?.let { assertTrue(texts().contains(it.first)) }; press("Вернуться назад"); assertTrue(has(q.title))
+                q.open?.let { assertTrue(texts().contains(it.first)) }; press("Шаг назад"); assertTrue(has(q.title))
             }
         }
     }
@@ -299,8 +299,11 @@ class ScreensTest {
         idle(); shot("95_prepare", a.get()); tap("Проверить вайфай")
         val end = System.currentTimeMillis() + 8_000
         while (texts(a.get()).none { it.contains("Ответ: можно") } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(30); idle() }
-        assertTrue(seen.wifiOn); tap("Дальше"); tap("Дать разрешение"); tap("Дальше")
-        assertTrue(texts(a.get()).any { it.startsWith("Напоминание") }); tap("Пропустить")
+        assertTrue(seen.wifiOn); tap("Дальше")
+        val edits = views(a.get().window.decorView).filterIsInstance<EditText>(); edits[0].setText("Dom"); edits[1].setText("Pass12345"); shot("95_pass", a.get(), whole = true); tap("Запомнить")
+        assertEquals("Dom", Engine.prefs.wifiName); Engine.note("сеть Dom, Pass12345"); assertTrue("Pass12345" !in Engine.report())
+        tap("Дальше"); tap("Дать разрешение"); tap("Дальше")
+        assertTrue(texts(a.get()).any { it.startsWith("Напоминание") }); tap("Пропустить"); Reader.ready = true; tap("Проверить голос"); tap("Дальше"); tap("Поставить значок"); shot("95_icon", a.get()); tap("Дальше")
         assertTrue(texts(a.get()).contains("Обновления")); tap("Пропустить")
         assertTrue(texts(a.get()).contains("Телефон готов")); assertTrue(Engine.prefs.prepared); shot("96_ready", a.get())
     }
@@ -319,12 +322,79 @@ class ScreensTest {
     /** Подсказка посреди починки показывает только нужные слова и возвращает на тот же шаг. */
     @Test fun wordsKeepTheStep() {
         launch(); Engine.show(Stage.Asking(QUESTIONS[Ask.ROUTER]!!, Engine.now())); idle(); press("Вижу вилку, дальше"); assertTrue(has("Шаг 2 из"))
-        press("Что это такое?")
+        press("Подсказки")
         val go = shadowOf(c.get()).nextStartedActivity
         val a = Robolectric.buildActivity(WordsActivity::class.java, go).setup(); idle()
-        assertEquals(listOf("Роутер", "Коробочка с лампочками", "Перезагрузка", "Вернуться к починке"), texts(a.get()).drop(2))
+        assertEquals(listOf("Шаг назад", "Роутер", Word.ROUTER.text, "Вернуться к починке", "Коробочка с лампочками", "Перезагрузка", "Все подсказки"), texts(a.get()))
         c.pause().resume(); idle(); assertTrue(has("Шаг 2 из"))
         Engine.home()
+    }
+
+    /** «Шаг назад» отменяет ответ и возвращает прошлый вопрос, а в телефоне второй раз ничего не трогает. */
+    @Test fun stepBackCancelsTheAnswer() {
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+        launch(); await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?"); shot("98_back")
+        press("Сайт"); await("Загрузим сайт заново"); press("Шаг назад"); await("Что не открывается?")
+        press("Программа"); await("Закроем и откроем"); press("Готово, дальше"); press("Не открывается"); await("Перезагрузим телефон")
+        press("Шаг назад"); await("Закроем и откроем"); assertTrue("вернулись на последний шаг", has("Шаг 2 из 2"))
+        assertEquals("перезагрузки не ждём", null, Engine.prefs.p.getString("reboot", null))
+        press("Не открывается"); await("Перезагрузим телефон"); press("Не хочу"); await("Телефон в порядке")
+        press("Шаг назад"); await("Перезагрузим телефон"); press("Шаг назад"); await("Шаг 1 из 2"); press("Шаг назад"); await("Закроем и откроем")
+        press("Шаг назад"); press("Шаг назад"); await("Что не открывается?"); press("Шаг назад"); await("Интернет есть")
+        // вайфай ворон перезапустил один раз, сколько ни возвращайся
+        seen = Seen(wifiOn = true, wifiConnected = true); net = { Link.NONE }
+        var wifi = 0
+        Engine.phone = object : Phone by fake { override fun setWifi(on: Boolean): Boolean { wifi++; return fake.setWifi(on) } }
+        press("Починить"); await("Мы сейчас дома?", 90); assertEquals(2, wifi)
+        press("Да"); await("Горит красная лампочка?"); press("Шаг назад"); await("Мы сейчас дома?"); assertEquals(2, wifi)
+        press("Да"); await("Горит красная лампочка?"); press("Нет"); await("Выключим и включим")
+        @Suppress("DEPRECATION") c.get().onBackPressed(); await("Горит красная лампочка?")
+        Engine.home()
+    }
+
+    /** Читает экран голосом телефона, замолкает на другом экране, а карканье чтение не перебивает. */
+    @Test fun readsAloud() {
+        Reader.ready = true
+        launch(); assertTrue(has("Ничего не сломаешь")); press("Прочитать вслух")
+        assertTrue(Reader.last, Reader.last.startsWith("Вайфай выключен. ") && Reader.last.endsWith("Починить."))
+        assertTrue(Reader.reading); assertTrue(has("Хватит читать")); Sounds.last = null
+        views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick(); assertNull(Sounds.last)
+        Engine.show(Stage.Asking(QUESTIONS[Ask.VPN]!!, Engine.now())); idle(); assertTrue(!Reader.reading && has("Прочитать вслух")); shot("97_say")
+        assertEquals("Первое. Коснись ви пи эн. Второе. Да.", Reader.words("1. Коснись «VPN».\n2. Да"))
+        Reader.ready = false; Engine.home(); idle(); assertTrue(!has("Прочитать вслух"))
+    }
+
+    /** До настроек два осознанных касания, а два ответа подряд не проскакивают на следующий вопрос. */
+    @Test fun gateAndDoubleTap() {
+        launch(); ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        views(c.get().window.decorView).first { it.contentDescription == "Для помощника" }.performClick(); idle()
+        assertTrue(has("Это для помощника")); shot("97_gate"); assertNull(shadowOf(c.get()).nextStartedActivity)
+        press("Я помощник, открыть"); assertEquals(SettingsActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
+        press("Вернуться к ворону"); assertTrue(has("Вайфай выключен"))
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+        Engine.one(); await("Что не открывается?"); Engine.answer(Act.THIRD); Engine.answer(Act.YES); await("Загрузим сайт заново")
+        Thread.sleep(700); idle(); assertTrue(has("Загрузим сайт заново")); Engine.home()
+    }
+
+    /** «Уже оплатили» по ошибке: шаг назад снимает и отметку. */
+    @Test fun stepBackReturnsPayment() {
+        var paid = 0
+        val f = object : Face {
+            val say = ArrayDeque(listOf(Act.YES, Act.NO)); var t = 0L
+            override fun work(pic: Pic, title: String, body: String, ms: Long) {}
+            override fun ask(q: Question, done: () -> Boolean) = say.removeFirst()
+            override fun consent() = Consent.YES
+            override fun now() = t++
+            override fun sleep(ms: Long) {}
+            override fun note(s: String) {}
+        }
+        val b = object : Bill { override fun overdue() = "10 декабря"; override fun paid() { paid++ } }
+        val q = Question(Ask.MONEY, Pic.BILL, "", "")
+        fun job(t: Tape): Long { val n = t.face.now(); t.bill.overdue(); if (t.face.ask(q) { false } == Act.YES) t.bill.paid(); return n }
+        val a = Tape(fake, f, b); job(a); val old = a.back()!!
+        assertTrue(a.paidAfter(old.size)); assertEquals(2, old.size)
+        val z = Tape(fake, f, b, old); assertEquals("прошлое не меняется", 0L, job(z)); assertEquals(1, paid)
+        assertEquals("нужное уже сделано", true, runCatching { Tape(fake, f, b, old).let { it.face.now(); it.bill.overdue(); it.face.ask(q) { true } } }.exceptionOrNull() is Tape.Further)
     }
 
     @Test fun wordsAreClear() {
@@ -336,7 +406,7 @@ class ScreensTest {
             views(a.get().window.decorView).first { it.isClickable && it.contentDescription == w.title }.performClick(); idle()
             assertTrue(texts(a.get()).contains(w.text)); shot("86_$n", a.get())
             views(a.get().window.decorView).filterIsInstance<Button>().first { it.text == "Понятно" }.performClick(); idle()
-            assertTrue(texts(a.get()).contains("Что это такое?"))
+            assertTrue(texts(a.get()).contains("Подсказки"))
             for (x in Word.entries.drop(6)) if (n == 0) { views(a.get().window.decorView).first { it.isClickable && it.contentDescription == x.title }.performClick(); idle(); shot("86_${x.ordinal}", a.get()); a.get().onBackPressed(); idle() }
         }
         assertEquals("1 минуту, 2 минуты, 11 минут, 21 секунду", listOf(count(1, "минуту", "минуты", "минут"), count(2, "минуту", "минуты", "минут"), count(11, "минуту", "минуты", "минут"), count(21, "секунду", "секунды", "секунд")).joinToString())
@@ -359,7 +429,7 @@ class ScreensTest {
         launch(); Sounds.last = null
         views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick()
         assertEquals(Snd.CROW, Sounds.last?.first)
-        assertEquals("и говорит фразу", 1, views(c.get().window.decorView).filterIsInstance<TextView>().count { it.isShown && it.text.toString() !in listOf("Вайфай выключен", "Починить", "Что это такое?") && !it.text.startsWith("Один раз") })
+        assertEquals("и говорит фразу", 1, views(c.get().window.decorView).filterIsInstance<TextView>().count { it.isShown && it.text.toString() !in listOf("Вайфай выключен", "Починить", "Подсказки", "Шаг назад") && !it.text.startsWith("Один раз") })
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
     }
 
@@ -383,7 +453,7 @@ class ScreensTest {
         Update.file(ctx).writeText("apk")
         val uri = android.net.Uri.parse("content://${ctx.packageName}.update/../../shared_prefs/crow.xml")
         assertEquals("apk", ctx.contentResolver.openInputStream(uri)!!.reader().readText())
-        Update.fresh = null; Update.quiet = true
+        Update.fresh = null; Update.quiet = true; Reader.ready = false
     }
 
     @Test fun tellsWhySilent() {

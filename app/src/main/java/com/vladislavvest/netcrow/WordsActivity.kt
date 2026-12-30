@@ -68,7 +68,7 @@ enum class Word(val title: String, val scene: Scene?, val sign: Pic?, val text: 
             Ask.VPN, Ask.VPN_BY_HAND -> listOf(VPN)
             Ask.AT_HOME, Ask.PICK_WIFI -> listOf(ROUTER, WIFI)
             Ask.RED_LAMP, Ask.RED_AGAIN -> listOf(ROUTER, LAMPS)
-            Ask.CABLES -> listOf(ROUTER, LAMPS, CABLE)
+            Ask.CABLES -> listOf(CABLE, ROUTER, LAMPS)
             Ask.PLUG -> listOf(ROUTER)
             Ask.ROUTER -> listOf(ROUTER, LAMPS, REBOOT)
             Ask.ONE_REBOOT -> listOf(REBOOT)
@@ -89,55 +89,66 @@ class SignView(context: Context, private val pic: Pic, private val look: Look) :
     }
 }
 
-/** «Что это такое?»: список слов, а по касанию одно слово крупно. Открывается и посреди починки, «Назад» ведёт на тот же шаг. */
+/** «Подсказки»: список слов, а по касанию одно слово крупно. Посреди починки сразу открыто слово с того шага, назад ведёт на тот же шаг. */
 class WordsActivity : Activity() {
     private lateinit var look: Look
-    private lateinit var list: List<Word>
+    /** Слова с шага починки. Пусто, если открыли просто так. */
+    private lateinit var here: List<Word>
     private var open: Word? = null
-    private val fromStep get() = intent.hasExtra(ONLY)
+    private var all = false
+    private var say: android.widget.Button? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Engine.start(this)
         Sounds.init(this)
+        Reader.init(this)
         look = Look.of(this, Engine.prefs.theme)
-        list = intent.getStringArrayExtra(ONLY)?.map(Word::valueOf) ?: Word.entries
-        open = state?.getString(OPEN)?.let(Word::valueOf) ?: list.singleOrNull()
+        here = intent.getStringArrayExtra(HERE).orEmpty().map(Word::valueOf)
+        all = here.isEmpty()
+        open = here.firstOrNull()
         build()
     }
 
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString(OPEN, open?.name) }
-
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (open == null || list.size == 1) finish() else { open = null; build() }
+        if (!all || open == null && here.isEmpty()) return finish()
+        if (open == null) { all = false; open = here.first() } else open = null
+        build()
     }
 
+    override fun onResume() { super.onResume(); Reader.onChange = { say?.sayState() }; say?.sayState() }
+    override fun onPause() { Reader.onChange = null; Reader.stop(); super.onPause() }
+
     private fun build() {
+        Reader.stop(); say = null
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(28))
+            setPadding(dp(20), dp(6), dp(20), dp(28))
         }
         fun tap(go: () -> Unit) = { Sounds.play(Snd.TAP); go() }
-        val back = if (fromStep) "Вернуться к починке" else "Назад"
         val w = open
         if (w == null) {
             col.addView(card().apply {
-                addView(label(look, 28f, true).apply { text = "Что это такое?" })
-                addView(label(look, 20f).apply { text = "Один раз коротко коснись нужного слова, и я расскажу." }, full(6))
+                addView(label(look, 28f, true).apply { text = "Подсказки" })
+                addView(label(look, 20f).apply { text = "Что такое роутер, вайфай и другое. Один раз коротко коснись нужного слова." }, full(6))
             })
-            for (x in list) col.addView(row(x, tap { open = x; build() }), full(10))
-            col.addView(button(look, back, true, tap { finish() }), full(16))
+            for (x in Word.entries) col.addView(row(x, tap { open = x; build() }), full(10))
         } else {
-            col.addView(big(w), LinearLayout.LayoutParams(MATCH_PARENT, dp(230)))
+            col.addView(big(w), LinearLayout.LayoutParams(MATCH_PARENT, dp(200)))
             col.addView(card().apply {
                 addView(label(look, 30f, true).apply { text = w.title })
                 addView(label(look, 22f).apply { text = w.text }, full(8))
+                say = sayButton(look) { "${w.title}\n${w.text}" }.also { b -> b.sayState(); addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL }) }
             }, full(8))
-            if (list.size > 1) col.addView(button(look, "Понятно", true, tap { open = null; build() }), full(14))
-            else col.addView(button(look, back, true, tap { finish() }), full(14))
+            col.addView(button(look, if (all) "Понятно" else "Вернуться к починке", true, tap { if (all) { open = null; build() } else finish() }), full(14))
+            if (!all) {
+                for (x in here - w) col.addView(row(x, tap { open = x; build() }), full(10))
+                col.addView(button(look, "Все подсказки", false, tap { all = true; open = null; build() }), full(10))
+            }
         }
-        page(look, col)
+        @Suppress("DEPRECATION")
+        page(look, col, backBar(look) { onBackPressed() })
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -153,7 +164,7 @@ class WordsActivity : Activity() {
             else -> ShadeDemo(this, Pic.SHADE_WIFI, look)
         }
         v.contentDescription = w.title
-        val side = dp(if (w.scene != null) 210 else if (w.sign != null) 150 else 225)
+        val side = dp(if (w.scene != null) 185 else if (w.sign != null) 140 else 195)
         return FrameLayout(this).apply { clipChildren = false; addView(v, FrameLayout.LayoutParams(side, side, Gravity.CENTER)) }
     }
 
@@ -175,9 +186,8 @@ class WordsActivity : Activity() {
     }
 
     companion object {
-        private const val ONLY = "only"
-        private const val OPEN = "open"
-        fun open(c: Context, only: List<Word>? = null) =
-            c.startActivity(Intent(c, WordsActivity::class.java).apply { if (only != null) putExtra(ONLY, only.map { it.name }.toTypedArray()) })
+        private const val HERE = "here"
+        fun open(c: Context, here: List<Word>) =
+            c.startActivity(Intent(c, WordsActivity::class.java).putExtra(HERE, here.map { it.name }.toTypedArray()))
     }
 }

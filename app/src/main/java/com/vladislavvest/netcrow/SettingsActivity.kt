@@ -75,7 +75,7 @@ class SettingsActivity : Activity() {
         }, full(12))
 
         col.addView(card("Подготовить телефон").apply {
-            hint("Пройди это один раз сам, на телефоне того, кому помогаешь. Потом телефон не будет задавать пугающих вопросов, и останется одна кнопка «Починить».")
+            hint("Здесь же вписывают пароль от вайфая. Пройди это один раз сам, на телефоне того, кому помогаешь. Потом телефон не будет задавать пугающих вопросов, и останется одна кнопка «Починить».")
             addView(button(look, if (p.prepared) "Пройти ещё раз" else "Подготовить", !p.prepared) { save(); startActivity(Intent(this@SettingsActivity, PrepareActivity::class.java)) }, full(10))
         }, full(12))
 
@@ -125,7 +125,7 @@ class SettingsActivity : Activity() {
             addView(button(look, "Ворон ошибся", false, ::wrong), full(8))
             hint("Скопирую записи о проверках и открою наш чат в Телеграме, там их надо вставить. Имён, телефонов и номера договора в записях нет. Старые записи удаляются сами через 30 дней.")
         }, full(20))
-        page(look, col)
+        page(look, col, backBar(look) { finish() })
     }
 
     /** Сразу показываем, как поняли: и «1», и «01» это первое число. */
@@ -178,17 +178,7 @@ class SettingsActivity : Activity() {
 
     private fun LinearLayout.field(name: String, value: String, type: Int, empty: String = ""): EditText {
         addView(label(look, 17f).apply { text = name; gravity = Gravity.START }, full(10))
-        val e = EditText(context).apply {
-            setText(value)
-            inputType = type
-            hint = empty
-            setHintTextColor(look.ink and 0xFFFFFF or 0x99000000.toInt())
-            textSize = 21f
-            setTextColor(look.ink)
-            background = rounded(look.quiet or 0xFF000000.toInt(), 12)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            contentDescription = name
-        }
+        val e = input(look, name, value, type, empty)
         addView(e, full(4))
         return e
     }

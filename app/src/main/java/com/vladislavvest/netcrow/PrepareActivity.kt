@@ -5,19 +5,25 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.text.InputType
 import android.view.Gravity
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import kotlin.concurrent.thread
 
 /** Один раз на телефоне мамы, руками того, кто понимает: все окна с вопросами появляются здесь, а не посреди починки. */
 class PrepareActivity : Activity() {
-    private class Part(val title: String, val text: String, val button: String, val go: () -> Unit)
+    private class Part(val title: String, val text: String, val button: String, val fields: Boolean = false, val go: () -> Unit)
 
     private val xiaomi = listOf("xiaomi", "redmi", "poco").any { it in (Build.MANUFACTURER + " " + Build.BRAND).lowercase() }
     private var at = 0
@@ -28,20 +34,26 @@ class PrepareActivity : Activity() {
 
     private val parts by lazy {
         listOfNotNull(
-            Part("Вайфай", "Ворон на пару секунд выключит вайфай и включит обратно. Если телефон спросит, выбери «Разрешить» или «Всегда».", "Проверить вайфай", ::wifi),
+            Part("Вайфай", "Ворон на пару секунд выключит вайфай и включит обратно. Если телефон спросит, выбери «Разрешить» или «Всегда».", "Проверить вайфай", go = ::wifi),
+            Part(
+                "Пароль от вайфая", "Если телефон отключится от дома, ворон подключит его сам, а не выйдет, крупно покажет пароль. Впиши название сети и пароль точь-в-точь, большие и маленькие буквы важны.\n\nХранятся только в этом телефоне. В записи и сообщения не попадают.",
+                "Запомнить", fields = true, go = ::wifiPass,
+            ),
             Part(
                 "VPN", "Чтобы ворон мог выключить зависший VPN, телефон один раз спросит про подключение. Нажми «ОК». Ничего через ворона не идёт, он только освобождает место.\n\n" +
                     "Если VPN сейчас включён, он отключится. Нужен, включи его потом обратно.",
-                "Дать разрешение", ::vpn,
+                "Дать разрешение", go = ::vpn,
             ),
-            Part("Напоминание об оплате", "Одно уведомление накануне срока, если в настройках вписано число. Телефон спросит, можно ли показывать уведомления.", "Разрешить уведомления", ::askNotify),
+            Part("Напоминание об оплате", "Одно уведомление накануне срока, если в настройках вписано число. Телефон спросит, можно ли показывать уведомления.", "Разрешить уведомления", go = ::askNotify),
+            Part("Чтение вслух", "На каждом экране ворона есть кнопка «Прочитать вслух». Нужен русский голос в самом телефоне. Нет его, тогда откроются настройки речи: выбери там русский язык и скачай голос.", "Проверить голос", go = ::voice),
+            Part("Ворон на главном экране", "Поставлю крупный значок «Починить интернет» на главный экран, чтобы его не искать. Телефон спросит, добавить ли, согласись.\n\nНа Xiaomi ничего не появилось? Там надо разрешить приложению «Ярлыки рабочего стола».", "Поставить значок", go = ::icon),
             if (!Update.on) null else Part(
                 "Обновления", "Чтобы новые версии ставились прямо из ворона, включи ползунок «Разрешить установку из этого источника» и вернись сюда.",
-                "Разрешить обновления", ::updates,
+                "Разрешить обновления", go = ::updates,
             ),
             if (!xiaomi) null else Part(
                 "Автозапуск", "На Xiaomi, Redmi и POCO без этого напоминание не придёт. Найди в списке «${getString(R.string.app_name)}» и включи ползунок. Проверить сам ворон это не может.",
-                "Открыть автозапуск", ::autostart,
+                "Открыть автозапуск", go = ::autostart,
             ),
         )
     }
@@ -50,13 +62,25 @@ class PrepareActivity : Activity() {
         super.onCreate(state)
         Engine.start(this)
         Sounds.init(this)
+        Reader.init(this)
         build()
     }
+
+    override fun onPause() { Reader.onChange = null; super.onPause() }
 
     override fun onResume() {
         super.onResume()
         if (parts.getOrNull(at)?.title == "Обновления" && said.isNotEmpty()) done(if (Update.allowed(this)) "можно" else "пока нельзя")
+        if (parts.getOrNull(at)?.title == "Чтение вслух" && said.isNotEmpty()) { Reader.onChange = { if (Reader.ready == true) done("русский голос есть") }; Reader.init(this, again = true) }
         if (parts.getOrNull(at)?.title == "Напоминание об оплате" && said.isNotEmpty()) done(if (allowed()) "можно" else "пока нельзя")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
+        if (busy) return
+        if (at == 0) finish() else { at--; said = ""; build() }
     }
 
     private fun build() {
@@ -81,20 +105,27 @@ class PrepareActivity : Activity() {
             val p = Engine.prefs
             if (p.helperPhone.isEmpty()) text("Не вписан телефон друга, который поможет. Это в настройках, раздел «Кого звать на помощь».")
             if (p.ispPhone.isEmpty()) text("Не вписан телефон провайдера, это раздел «Домашний интернет».")
-            text("Перенеси значок ворона на первый экран, чтобы его было видно сразу. И один раз вместе коснитесь «Починить», чтобы было не страшно.")
+            text("Один раз вместе коснитесь «Починить», чтобы было не страшно.")
             col.addView(button(look, "Готово", true) { finish() }, full(14))
             col.addView(button(look, "Пройти ещё раз", false) { at = 0; said = ""; results.clear(); build() }, full(10))
         } else {
             text("Шаг ${at + 1} из ${parts.size}", 18f, true, 0)
             text(part.title, 28f, true, 2)
             text(part.text)
+            if (part.fields) {
+                val plain = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                text("Название сети", 18f)
+                name = input(look, "Название сети", Engine.prefs.wifiName, plain).also { card.addView(it, full(4)) }
+                text("Пароль", 18f)
+                pass = input(look, "Пароль", Engine.prefs.wifiPass, plain).also { card.addView(it, full(4)) }
+            }
             if (said.isNotEmpty()) text("Ответ: $said", 20f, true, 12)
             col.addView(button(look, part.button, said.isEmpty()) { if (!busy) part.go() }, full(14))
             col.addView(button(look, if (said.isEmpty()) "Пропустить" else "Дальше", said.isNotEmpty()) {
                 if (!busy) { results.getOrPut(part.title) { "пропустили" }; at++; said = ""; build() }
             }, full(10))
         }
-        page(look, col)
+        page(look, col, backBar(look, back = ::goBack))
     }
 
     private fun done(s: String) {
@@ -123,6 +154,38 @@ class PrepareActivity : Activity() {
             turn(was)
             runOnUiThread { done(if (ok) "можно" else "телефон не дал. Ворон попросит включить вайфай руками и покажет как") }
         }
+    }
+
+    private lateinit var name: EditText
+    private lateinit var pass: EditText
+
+    private fun wifiPass() {
+        val p = Engine.prefs
+        p.wifiName = name.text.toString(); p.wifiPass = pass.text.toString()
+        done(
+            when {
+                p.wifiName.isEmpty() -> "названия нет, подключать не буду"
+                p.wifiPass.isNotEmpty() && p.wifiPass.length < 8 -> "запомнил, но пароль короче 8 знаков, проверь его"
+                else -> "запомнил"
+            },
+        )
+    }
+
+    private fun voice() {
+        if (Reader.ready == true) { Reader.read("Кар! Я умею читать вслух."); return done("русский голос есть") }
+        said = "русского голоса нет"
+        open(Intent("com.android.settings.TTS_SETTINGS"), Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun icon() {
+        val m = getSystemService(ShortcutManager::class.java)
+        val ok = try {
+            m.isRequestPinShortcutSupported && m.requestPinShortcut(
+                ShortcutInfo.Builder(this, "fix").setShortLabel("Починить интернет").setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                    .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)).build(), null,
+            )
+        } catch (_: Exception) { false }
+        done(if (ok) "попросил телефон. Посмотри на главном экране" else "телефон не дал. Перенеси значок ворона на главный экран сам")
     }
 
     private fun vpn() = try {
