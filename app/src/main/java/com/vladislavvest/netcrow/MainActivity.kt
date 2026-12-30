@@ -43,7 +43,6 @@ class MainActivity : Activity() {
     private lateinit var gear: ImageView
     private lateinit var back: View
     private lateinit var hints: View
-    private lateinit var say: android.widget.Button
     private lateinit var scroll: ScrollView
     private lateinit var more: TextView
     private var shown: Stage? = null
@@ -79,7 +78,6 @@ class MainActivity : Activity() {
         super.onCreate(state)
         Engine.start(this)
         Sounds.init(this)
-        Reader.init(this)
         // тест 15 ставил второй значок, и ворон на экране двоился; убрать его за человека Android не даёт, только погасить
         try {
             getSystemService(android.content.pm.ShortcutManager::class.java)?.run {
@@ -105,7 +103,6 @@ class MainActivity : Activity() {
         if ((Engine.screen as? Stage.Done)?.o?.ok == true && Engine.askMain()) Engine.home()
         Engine.onChange = ::draw
         Update.onChange = { if (updating) updatePage() else if ((Engine.screen is Stage.Home || Engine.screen is Stage.Done) && !aside) { shown = null; draw() } }
-        Reader.onChange = { say.sayState(); if (!Reader.reading) aloud() }
         Update.check(this)
         Engine.askSystem = {
             @Suppress("DEPRECATION")
@@ -122,8 +119,6 @@ class MainActivity : Activity() {
         ui.removeCallbacksAndMessages(null)
         Engine.onChange = null
         Update.onChange = null
-        Reader.onChange = null
-        Reader.stop()
         Engine.askSystem = null
         super.onPause()
     }
@@ -191,8 +186,6 @@ class MainActivity : Activity() {
             addView(step, full(4))
             addView(body, full(8))
         }
-        say = sayButton(look, ::speech)
-        text.addView(say, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL })
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             progressTintList = ColorStateList.valueOf(if (look.dark) 0xFFF08A35.toInt() else look.main)
@@ -303,31 +296,15 @@ class MainActivity : Activity() {
 
     /** Что наверху: на главном шестерёнка, дальше «Шаг назад». Пока ворон работает сам, полоска пустая. */
     private fun top() {
-        Reader.stop()
-        say.sayState()
         val s = Engine.screen
         val home = s is Stage.Home && !aside
         turnedAt = Engine.now()
-        aloud()
         gear.visibility = if (home) View.VISIBLE else View.GONE
         back.visibility = if (home) View.GONE else if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
         hints.visibility = if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
     }
 
     private var turnedAt = 0L
-    private var told = ""
-    private val auto = Runnable {
-        val text = speech()
-        // один и тот же экран сам второй раз не читаем
-        if (text != told && Update.loading < 0) { told = text; Reader.read(text, asked = false) }
-    }
-
-    /** «Читать всё само»: чуть позже, когда экран уже нарисован и звук касания стих. */
-    private fun aloud() {
-        ui.removeCallbacks(auto)
-        if (Engine.prefs.readAll && Reader.ready == true) ui.postDelayed(auto, 700)
-    }
-
     /** Открываются поверх, шаг не теряется. Слово с этого экрана показываем сразу. */
     private fun openHints() = WordsActivity.open(
         this, when (val s = Engine.screen) {
@@ -479,13 +456,6 @@ class MainActivity : Activity() {
         say("Это для помощника", "Здесь настройки. Их меняет тот, кто помогает тебе с телефоном.\n\nТебе сюда не нужно: я и так всё умею.")
         add("Вернуться к ворону", true) { shown = null; draw() }
         add("Я помощник, открыть", false) { startActivity(Intent(this, SettingsActivity::class.java)) }
-    }
-
-    /** Что читать вслух: заголовок, текст и какие есть ответы. */
-    internal fun speech(): String {
-        val names = (0 until buttons.childCount).map { (buttons.getChildAt(it) as TextView).text.toString() }
-        return listOf(title.text, step.text.takeIf { step.visibility == View.VISIBLE } ?: "", body.text).joinToString("\n") +
-            if (names.isEmpty()) "" else "\nНиже кнопки: " + names.joinToString("\n")
     }
 
     /** Обновление предлагаем только тогда, когда интернет есть, и тоже по шагам. */

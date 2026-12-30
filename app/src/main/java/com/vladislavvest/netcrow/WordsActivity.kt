@@ -97,13 +97,11 @@ class WordsActivity : Activity() {
     private lateinit var here: List<Word>
     private var open: Word? = null
     private var all = false
-    private var say: android.widget.Button? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Engine.start(this)
         Sounds.init(this)
-        Reader.init(this)
         look = Look.of(this, Engine.prefs.theme)
         here = intent.getStringArrayExtra(HERE).orEmpty().map(Word::valueOf)
         all = here.isEmpty()
@@ -118,11 +116,8 @@ class WordsActivity : Activity() {
         build()
     }
 
-    override fun onResume() { super.onResume(); Reader.onChange = { say?.sayState() }; say?.sayState() }
-    override fun onPause() { Reader.onChange = null; Reader.stop(); super.onPause() }
 
     private fun build() {
-        Reader.stop(); say = null
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(28))
@@ -140,7 +135,6 @@ class WordsActivity : Activity() {
             col.addView(card().apply {
                 addView(label(look, 30f, true).apply { text = w.title })
                 addView(label(look, 22f).apply { text = w.text }, full(8))
-                say = sayButton(look) { "${w.title}\n${w.text}" }.also { b -> b.sayState(); addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL }) }
             }, full(8))
             col.addView(button(look, if (all) "Понятно" else "Вернуться к починке", true, tap { if (all) { open = null; build() } else finish() }), full(14))
             if (!all) {

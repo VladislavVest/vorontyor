@@ -7,6 +7,8 @@ plugins {
 
 val build = (findProperty("buildNumber") as String?)?.toInt() ?: 1
 val test = findProperty("testBuild") == "true"
+// Пробы для Play Защиты: novpn = без своего VPN, android = под новый Android. Ставятся рядом, обновлений не ищут.
+val probe = findProperty("probe") as String? ?: ""
 // Имя предварительное: меняется здесь, больше нигде не написано.
 val appTitle = "Воронтёр"
 
@@ -17,16 +19,18 @@ android {
         applicationId = "com.vladislavvest.netcrow"
         minSdk = 26
         // Нарочно 28: приложениям с targetSdk 29 и выше Android не даёт включать вайфай.
-        targetSdk = 28
+        targetSdk = if (probe == "android") 36 else 28
         versionCode = build
         versionName = (findProperty("versionName") as String? ?: "0.1.0") + if (test) " (тест $build)" else ""
         if (test) applicationIdSuffix = ".test"
+        if (probe.isNotEmpty()) { applicationIdSuffix = ".proba.$probe"; versionNameSuffix = " (проба)" }
+        buildConfigField("boolean", "OWN_VPN", "${probe != "novpn"}")
         buildConfigField("boolean", "TEST_BUILD", "$test")
         // день сборки: если часы телефона раньше, они точно сбиты
         buildConfigField("long", "BUILT", "${System.currentTimeMillis() / 86_400_000 * 86_400_000}L")
         // откуда брать обновления; пусто = обновления выключены
-        buildConfigField("String", "UPDATE_REPO", "\"VladislavVest/vorontyor\"")
-        resValue("string", "app_name", appTitle)
+        buildConfigField("String", "UPDATE_REPO", if (probe.isEmpty()) "\"VladislavVest/vorontyor\"" else "\"\"")
+        resValue("string", "app_name", when (probe) { "novpn" -> "Проба А"; "android" -> "Проба Б"; else -> appTitle })
     }
     signingConfigs {
         create("release") {
@@ -47,6 +51,7 @@ android {
             signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
         }
     }
+    if (probe.isNotEmpty()) sourceSets.getByName("release").manifest.srcFile("probe/$probe.xml")
     buildFeatures.buildConfig = true
     lint { checkReleaseBuilds = false } // ругается на старый targetSdk
     compileOptions {

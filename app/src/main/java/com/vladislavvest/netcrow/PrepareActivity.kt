@@ -11,7 +11,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -29,7 +28,7 @@ object Setup {
     /** Порядок шагов. alone = нужен и тому, кто ставит себе. */
     enum class Item(val title: String, val alone: Boolean = true) {
         WIFI("Вайфай"), VPN("VPN"), NOTES("Уведомления"), UPDATES("Обновления"), START("Автозапуск"), PASS("Пароль от вайфая"), SPARE("Запасной вайфай"),
-        FRIEND("Кого звать на помощь"), HOME("Домашний интернет"), VOICE("Чтение вслух", false), ICON("Ворон на первом экране", false)
+        FRIEND("Кого звать на помощь"), HOME("Домашний интернет"), ICON("Ворон на первом экране", false)
     }
 
     private val xiaomi get() = listOf("xiaomi", "redmi", "poco").any { it in (Build.MANUFACTURER + " " + Build.BRAND).lowercase() }
@@ -48,7 +47,6 @@ object Setup {
             Item.SPARE -> p.spareName.isNotEmpty()
             Item.FRIEND -> p.helperPhone.isNotEmpty()
             Item.HOME -> p.ispPhone.isNotEmpty() || Engine.payment.day > 0
-            Item.VOICE -> Reader.ready == true
             // спросить телефон о них нельзя: VPN от одного вопроса отключается
             Item.WIFI, Item.VPN, Item.START, Item.ICON -> return said
         }
@@ -111,7 +109,6 @@ class PrepareActivity : Activity() {
                     )
                 }, ::home,
             )
-            Setup.Item.VOICE -> Part(i, "Чтобы тот, кому трудно читать, коснулся «Прочитать вслух» и слушал.", "Нужен русский голос в самом телефоне. Нет его, тогда откроются настройки речи: выбери там русский язык и скачай голос.", "Проверить голос", go = ::voice)
             Setup.Item.ICON -> Part(
                 i, "Чтобы меня не пришлось искать, когда интернет пропадёт.", "Выйди на главный экран и найди значок ворона. Поставь на него палец, подержи и перетащи на первый экран, поближе к телефону и сообщениям. Потом вернись сюда.\n\nРядом есть лишний значок «Починить интернет»? Подержи на нём палец и выбери «Удалить».",
                 "Значок на месте",
@@ -128,14 +125,12 @@ class PrepareActivity : Activity() {
         super.onCreate(state)
         Engine.start(this)
         Sounds.init(this)
-        Reader.init(this)
         at = state?.getInt("at", -1) ?: Setup.items().indexOfFirst { it.name == only }
         build()
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("at", at) }
 
-    override fun onPause() { Reader.onChange = null; super.onPause() }
 
     /** Вернулись из настроек телефона: смотрим, что вышло на самом деле. */
     override fun onResume() {
@@ -144,7 +139,6 @@ class PrepareActivity : Activity() {
         when (now) {
             Setup.Item.UPDATES -> done(Update.allowed(this), if (Update.allowed(this)) "обновления разрешены" else "пока не разрешено")
             Setup.Item.NOTES -> done(allowed(), if (allowed()) "уведомления разрешены" else "пока не разрешено")
-            Setup.Item.VOICE -> { Reader.onChange = { if (Reader.ready == true) done(true, "русский голос есть") }; Reader.init(this, again = true) }
             else -> {}
         }
     }
@@ -187,8 +181,8 @@ class PrepareActivity : Activity() {
             text("Привет! Я ${getString(R.string.app_name)}, чиню интернет", 28f, true, 0, true)
             text("Кто меня настраивает?", 24f, true, 12, true)
             text("Это пара минут. Любой шаг можно пропустить, чинить я всё равно буду.", middle = true)
-            add(two("Ставлю маме или папе", "Спрячу настройки от случайных касаний, предложу чтение вслух"), true) { choose(false) }
-            add(two("Себе", "На два шага короче, настройки открыты сразу"), false) { choose(true) }
+            add(two("Ставлю маме или папе", "Спрячу настройки от случайных касаний"), true) { choose(false) }
+            add(two("Себе", "На один шаг короче, настройки открыты сразу"), false) { choose(true) }
             add(two("Потом", "Чинить буду и так, настройка в шестерёнке"), false, ::later)
         } else if (part == null) {
             Engine.prefs.prepared = true
@@ -329,15 +323,8 @@ class PrepareActivity : Activity() {
         }
     }
 
-    private fun voice() {
-        if (Reader.ready == true) { Reader.read("Кар! Я умею читать вслух."); return done(true, "русский голос есть") }
-        waiting("русского голоса нет")
-        open(Intent("com.android.settings.TTS_SETTINGS"), Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent(Settings.ACTION_SETTINGS))
-        build()
-    }
-
     private fun vpn() = try {
-        val ask = VpnService.prepare(this)
+        val ask = if (BuildConfig.OWN_VPN) VpnService.prepare(this) else throw IllegalStateException()
         if (ask == null) done(true, "VPN я выключаю сам") else @Suppress("DEPRECATION") startActivityForResult(ask, 1)
     } catch (_: Exception) {
         done(false, "телефон не дал")

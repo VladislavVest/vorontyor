@@ -24,10 +24,6 @@ class Prefs(val p: SharedPreferences) {
     var askMain: Long
         get() = p.getLong("ask_main", 0)
         set(v) = p.edit().putLong("ask_main", v).apply()
-    /** Читать каждый экран вслух без нажатия. */
-    var readAll: Boolean
-        get() = p.getBoolean("read_all", false)
-        set(v) = p.edit().putBoolean("read_all", v).apply()
     var theme: Theme
         get() = Theme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: Theme.AUTO
         set(v) = p.edit().putString("theme", v.name).apply()

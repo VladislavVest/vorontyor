@@ -10,6 +10,10 @@ on:
     paths-ignore: ['**.md', 'LICENSE']
   pull_request:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: 'Имя выпуска с двумя пробами для Play Защиты, например proba-google-1. Пусто = обычная тестовая сборка'
+        default: ''
 
 permissions:
   contents: write
@@ -60,8 +64,32 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.jks"
           echo "KEYSTORE_FILE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
 
+      - name: Пробы
+        if: env.KEYSTORE_FILE != '' && inputs.probe != ''
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.VORONTYOR_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p dist
+          for P in novpn android; do
+            ./gradlew assembleRelease -Pprobe=$P -PbuildNumber=$N --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk "dist/proba-$P.apk"
+          done
+          echo "Две пробы для Play Защиты. Не для обычной установки." > proba.md
+
+      - name: Выложить пробы
+        if: env.KEYSTORE_FILE != '' && inputs.probe != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.probe }}
+          name: ${{ inputs.probe }}
+          body_path: proba.md
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: dist/*.apk
+
       - name: APK
-        if: env.KEYSTORE_FILE != ''
+        if: env.KEYSTORE_FILE != '' && !inputs.probe
         env:
           KEYSTORE_PASSWORD: ${{ secrets.VORONTYOR_KEYSTORE_PASSWORD }}
         run: |
@@ -70,7 +98,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "dist/$APK"
 
       - name: Тестовая сборка
-        if: env.KEYSTORE_FILE != '' && !startsWith(github.ref, 'refs/tags/')
+        if: env.KEYSTORE_FILE != '' && !inputs.probe && !startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: test-${{ env.N }}

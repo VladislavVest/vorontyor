@@ -267,6 +267,7 @@ object Engine {
 
         override fun consent(): Consent {
             alive()
+            if (!BuildConfig.OWN_VPN) return Consent.REFUSED_BY_PHONE
             // Сам вызов prepare может сразу отключить чужой VPN, сюда попадаем только после «Да».
             val ask = try { VpnService.prepare(ctx) } catch (e: Exception) {
                 note("Запрос VPN: ошибка ${e.javaClass.simpleName}")

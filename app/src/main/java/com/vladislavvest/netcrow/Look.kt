@@ -156,6 +156,12 @@ fun Activity.page(look: Look, content: View, top: View): ScrollView {
     if (!look.dark) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     @Suppress("DEPRECATION")
     window.decorView.systemUiVisibility = flags
+    // собранным под Android 15 и новее телефон рисует экран под часами и кнопками: отступаем сами
+    if (android.os.Build.VERSION.SDK_INT >= 35 && applicationInfo.targetSdkVersion >= 35) findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { v, i ->
+        val b = i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+        v.setPadding(b.left, b.top, b.right, b.bottom)
+        android.view.WindowInsets.CONSUMED
+    }
     val scroll = ScrollView(this).apply {
         isFillViewport = true
         addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -199,18 +205,4 @@ fun Context.input(look: Look, name: String, value: String, type: Int, empty: Str
     background = rounded(look.quiet or 0xFF000000.toInt(), 12)
     setPadding(dp(12), dp(10), dp(12), dp(10))
     contentDescription = name
-}
-
-/** Небольшая кнопка «Прочитать вслух». Пока читает, она же останавливает. Прячется, если русского голоса нет. */
-fun Context.sayButton(look: Look, text: () -> String): Button {
-    lateinit var b: Button
-    b = barButton(look, "Прочитать вслух", R.drawable.ic_say) { if (Reader.reading) Reader.stop() else Reader.read(text()) }
-    b.background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(look.quiet), null)
-    b.setPadding(dp(14), dp(4), dp(16), dp(4))
-    return b
-}
-
-fun Button.sayState() {
-    visibility = if (Reader.ready == true) View.VISIBLE else View.GONE
-    text = if (Reader.reading) "Хватит читать" else "Прочитать вслух"
 }

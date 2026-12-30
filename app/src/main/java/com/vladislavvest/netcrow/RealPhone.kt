@@ -147,6 +147,7 @@ class RealPhone(private val ctx: Context) : Phone {
     } catch (_: Exception) { null }
 
     override fun ownVpn(): String {
+        if (!BuildConfig.OWN_VPN) return "нет в этой сборке"
         OwnVpn.result = null
         return try {
             ctx.startService(Intent(ctx, OwnVpn::class.java))

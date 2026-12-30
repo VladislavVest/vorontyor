@@ -65,7 +65,7 @@ class ScreensTest {
         ctx.getSharedPreferences("crow", 0).edit().clear().putBoolean("setup_done", true).commit()
         Engine.phone = fake
         Engine.load(ctx)
-        Update.fresh = null; Update.quiet = true; Reader.ready = false
+        Update.fresh = null; Update.quiet = true
         ShadowVpnService.setPrepareResult(null)
     }
 
@@ -270,7 +270,7 @@ class ScreensTest {
         }
         for (f in listOf(1.3f, 2f)) {
             RuntimeEnvironment.setFontScale(f)
-            Engine.prefs.theme = Theme.FOREST; Reader.ready = true
+            Engine.prefs.theme = Theme.FOREST
             Engine.prefs.ispPhone = "88000000000"; Engine.prefs.helperPhone = "1"
             Engine.show(Stage.Home(Engine.now())); launch(); check("80_home_$f")
             Engine.show(Stage.Done(Outcome(false, "Сам не справился", "Выключили и включили, но красная лампочка горит.", "Нет интернета.", isp = true), Engine.now())); idle(); check("81_fail_$f")
@@ -292,7 +292,7 @@ class ScreensTest {
 
     /** Все настоящие вопросы Doctor, все шаги и запасные пути: видно кнопку, шаги листаются, на узком экране ничего не рвётся. */
     @Test fun everyQuestionStepByStep() {
-        val all = QUESTIONS; Reader.ready = true
+        val all = QUESTIONS
         assertTrue("собрали не все: ${Ask.entries - all.keys}", all.size >= Ask.entries.size)
         launch()
         for ((id, q) in all) {
@@ -313,7 +313,7 @@ class ScreensTest {
 
     /** Экран кончается вопросом, значит, под ним «Да…» и «Нет…», по одному. А двух отказов рядом не бывает нигде. */
     private fun answersFit(where: String, text: String) {
-        val names = views(c.get().window.decorView).filterIsInstance<Button>().filter { it.isShown }.map { it.text.toString() } - setOf("Шаг назад", "Подсказки", "Прочитать вслух")
+        val names = views(c.get().window.decorView).filterIsInstance<Button>().filter { it.isShown }.map { it.text.toString() } - setOf("Шаг назад", "Подсказки")
         assertEquals("$where: $names", names.distinct(), names)
         val no = names.filter { it.startsWith("Не") }
         assertTrue("$where: похожие кнопки $no", no.size <= 1)
@@ -383,8 +383,7 @@ class ScreensTest {
     /** «Читать всё само»: каждый новый экран один раз, без касаний. */
     @Test fun readsByItself() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
-        Engine.prefs.readAll = true; launch(); Reader.ready = true; await("Интернет есть"); fixed(); press("Не открывается что-то одно"); await("Что не открывается?")
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); assertTrue(Reader.last, Reader.last.contains("Что не открывается")); shot("97_kind")
+        launch(); await("Интернет есть"); fixed(); press("Не открывается что-то одно"); await("Что не открывается?")
     }
 
     /** Первый запуск: приветствие, все шаги по порядку, честный итог, и больше само не выскакивает. */
@@ -397,7 +396,7 @@ class ScreensTest {
         fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.lines()[0] == t }.performClick(); idle() }
         fun type(vararg x: String) = views(a.get().window.decorView).filterIsInstance<EditText>().let { e -> x.forEachIndexed { i, v -> e[i].setText(v) } }
         fun title(t: String) = assertTrue("$t: ${texts(a.get())}", texts(a.get()).contains(t))
-        idle(); title("Кто меня настраивает?"); assertEquals("обещанные два шага", 2, Setup.items().size.let { n -> Engine.prefs.self = true; (n - Setup.items().size).also { Engine.prefs.self = false } }); shot("95_hello", a.get()); tap("Ставлю маме или папе"); assertTrue(Engine.prefs.setupDone)
+        idle(); title("Кто меня настраивает?"); assertEquals("обещанный один шаг", 1, Setup.items().size.let { n -> Engine.prefs.self = true; (n - Setup.items().size).also { Engine.prefs.self = false } }); shot("95_hello", a.get()); tap("Ставлю маме или папе"); assertTrue(Engine.prefs.setupDone)
         title("Вайфай"); shot("95_wifi", a.get()); tap("Проверить вайфай")
         val end = System.currentTimeMillis() + 8_000
         while (texts(a.get()).none { it.startsWith("Готово: ") } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(30); idle() }
@@ -412,7 +411,6 @@ class ScreensTest {
         until(a.get(), "Готово: запомнил"); assertEquals("Dva", Engine.prefs.spareName); Engine.note("сеть Dva, Word12345"); assertTrue(Engine.report().let { "Word12345" !in it && "Dva" !in it }); tap("Дальше")
         title("Кого звать на помощь"); type("Ира", ""); tap("Запомнить"); assertTrue(texts(a.get()).any { it.startsWith("Пока нет: впиши телефон") }); type("Ира", "+70000000000"); shot("95_friend", a.get(), whole = true); tap("Запомнить"); tap("Дальше")
         title("Домашний интернет"); type("88000000000", "45"); tap("Запомнить"); assertTrue(texts(a.get()).any { it.contains("от 1 до 31") }); type("88000000000", "5", "12345"); tap("Запомнить"); shot("95_home", a.get(), whole = true); assertEquals(5, Engine.payment.day); tap("Дальше")
-        title("Чтение вслух"); Reader.ready = true; tap("Проверить голос"); tap("Дальше")
         title("Ворон на первом экране"); shot("95_icon", a.get()); tap("Пропустить")
         title("Готово! Отдавай телефон"); title("Вайфай: готово"); title("Обновления: пропущено"); title("Ворон на первом экране: пропущено"); shot("96_ready", a.get(), whole = true)
         tap("К ворону"); assertTrue(a.get().isFinishing)
@@ -439,7 +437,7 @@ class ScreensTest {
         val l = open().get(); tap(l, "Потом"); assertTrue(l.isFinishing && Engine.prefs.setupDone); launch(); assertNull(shadowOf(c.get()).nextStartedActivity)
         val a = open().get(); tap(a, "Себе")
         while (texts(a).none { it == "Готово!" }) { assertTrue(texts(a).none { it.contains("мам", true) || it.contains("помощник", true) }); tap(a, "Пропустить") }
-        shot("96_self", a, whole = true); assertTrue(texts(a).none { it.contains("Отдавай") || it.startsWith("Чтение вслух") })
+        shot("96_self", a, whole = true); assertTrue(texts(a).none { it.contains("Отдавай") })
         c.pause().resume(); idle(); ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         views(c.get().window.decorView).first { it.contentDescription == "Настройки" }.performClick(); assertEquals("себе: без дверки", SettingsActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
     }
@@ -486,18 +484,6 @@ class ScreensTest {
         press("Да"); await("Горит красная лампочка?"); press("Нет, красной нет"); await("Выключим и включим")
         @Suppress("DEPRECATION") c.get().onBackPressed(); await("Горит красная лампочка?")
         Engine.home()
-    }
-
-    /** Читает экран голосом телефона, замолкает на другом экране, а карканье чтение не перебивает. */
-    @Test fun readsAloud() {
-        Reader.ready = true
-        launch(); assertTrue(has("Ничего не сломаешь")); press("Прочитать вслух")
-        assertTrue(Reader.last, Reader.last.startsWith("Вайфай выключен. ") && Reader.last.endsWith("Ниже кнопки: Починить."))
-        assertTrue(Reader.reading); assertTrue(has("Хватит читать")); Sounds.last = null
-        views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick(); assertNull(Sounds.last)
-        Engine.show(Stage.Asking(QUESTIONS[Ask.VPN]!!, Engine.now())); idle(); assertTrue(!Reader.reading && has("Прочитать вслух")); shot("97_say")
-        assertEquals("Первое. Коснись ви пи эн. Второе. Да.", Reader.words("1. Коснись «VPN».\n2. Да"))
-        Reader.ready = false; Engine.home(); idle(); assertTrue(!has("Прочитать вслух"))
     }
 
     /** До настроек два осознанных касания, а два ответа подряд не проскакивают на следующий вопрос. */
@@ -619,7 +605,7 @@ class ScreensTest {
         Update.file(ctx).writeText("apk")
         val uri = android.net.Uri.parse("content://${ctx.packageName}.update/../../shared_prefs/crow.xml")
         assertEquals("apk", ctx.contentResolver.openInputStream(uri)!!.reader().readText())
-        Update.fresh = null; Update.quiet = true; Reader.ready = false
+        Update.fresh = null; Update.quiet = true
     }
 
     @Test fun tellsWhySilent() {
