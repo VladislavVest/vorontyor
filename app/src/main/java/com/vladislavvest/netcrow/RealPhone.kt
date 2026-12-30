@@ -39,12 +39,13 @@ class RealPhone(private val ctx: Context) : Phone {
         val nets = cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }
         val vpn = nets.firstOrNull { it.second.hasTransport(Cap.TRANSPORT_VPN) }
         val plain = nets.filter { !it.second.hasTransport(Cap.TRANSPORT_VPN) }
-        val w = plain.filter { it.second.hasTransport(Cap.TRANSPORT_WIFI) }.map { it.second }
+        val w = plain.filter { it.second.hasTransport(Cap.TRANSPORT_WIFI) }
         return Seen(
             wifiOn = wifi.wifiState == WifiManager.WIFI_STATE_ENABLED,
             wifiConnected = w.isNotEmpty(),
-            wifiChecked = w.any { it.hasCapability(Cap.NET_CAPABILITY_VALIDATED) },
-            portal = w.any { it.hasCapability(Cap.NET_CAPABILITY_CAPTIVE_PORTAL) },
+            wifiId = w.firstOrNull()?.first?.toString().orEmpty(),
+            wifiChecked = w.any { it.second.hasCapability(Cap.NET_CAPABILITY_VALIDATED) },
+            portal = w.any { it.second.hasCapability(Cap.NET_CAPABILITY_CAPTIVE_PORTAL) },
             vpnId = vpn?.first?.toString().orEmpty(),
             airplane = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1,
             sim = tel.simState == TelephonyManager.SIM_STATE_READY,
@@ -67,22 +68,54 @@ class RealPhone(private val ctx: Context) : Phone {
         false
     }
 
-    override fun homeWifi() = Prefs(ctx).let { if (it.wifiName.isEmpty()) null else it.wifiName to it.wifiPass }
+    override fun homeWifi(spare: Boolean) = Prefs(ctx).let {
+        val (n, p) = if (spare) it.spareName to it.sparePass else it.wifiName to it.wifiPass
+        if (n.isEmpty() || spare && n == it.wifiName) null else n to p
+    }
 
     /**
-     * Работает только при targetSdk 28 и ниже, разрешение на местоположение не нужно.
-     * Если сеть уже сохранил сам телефон, чужому приложению её не отдают: тогда просим хотя бы подключиться ещё раз.
+     * Номер сети у телефона, или -1. Работает только при targetSdk 28 и ниже, разрешение на местоположение не нужно.
+     * Сеть, которую сохранил сам телефон, чужой программе не отдают, тогда тоже -1.
      */
     @Suppress("DEPRECATION")
-    override fun join(): Boolean {
-        val (name, pass) = homeWifi() ?: return false
+    private fun id(spare: Boolean): Int {
+        val (name, pass) = homeWifi(spare) ?: return -1
         return try {
-            val id = wifi.addNetwork(WifiConfiguration().apply {
+            wifi.addNetwork(WifiConfiguration().apply {
                 SSID = "\"$name\""
                 if (pass.isEmpty()) allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE) else preSharedKey = "\"$pass\""
             })
-            if (id >= 0) wifi.enableNetwork(id, true) else wifi.reconnect()
-        } catch (_: Exception) { false }
+        } catch (_: Exception) { -1 }
+    }
+
+    /**
+     * Нужную сеть просим прямо. Другую на это время гасим, чтобы телефон не прыгнул обратно;
+     * если нужную он хранит сам, то без второй выберет её тоже сам. Возвращает всё как было settle().
+     */
+    @Suppress("DEPRECATION")
+    override fun join(spare: Boolean): Boolean = try {
+        val want = id(spare)
+        val other = id(!spare)
+        val p = Prefs(ctx).p
+        if (other >= 0) { p.edit().putBoolean("wifi_dirty", true).commit(); wifi.disableNetwork(other) }
+        if (want >= 0) wifi.enableNetwork(want, true)
+        else (other >= 0 || !look().wifiConnected) && wifi.reconnect()
+    } catch (_: Exception) { false }
+
+    @Suppress("DEPRECATION")
+    override fun settle() {
+        val p = Prefs(ctx).p
+        if (!p.getBoolean("wifi_dirty", false)) return
+        for (x in listOf(false, true)) try { id(x).let { if (it >= 0) wifi.enableNetwork(it, false) } } catch (_: Exception) { }
+        p.edit().putBoolean("wifi_dirty", false).apply()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun mine(spare: Boolean): Boolean? {
+        if (!look().wifiOn || homeWifi(spare) == null) return null
+        val n = id(spare)
+        if (n < 0) return false
+        return try { wifi.enableNetwork(n, false); if (!look().wifiConnected) wifi.reconnect(); true } catch (_: Exception) { null }
     }
 
     override fun ownVpn(): String {

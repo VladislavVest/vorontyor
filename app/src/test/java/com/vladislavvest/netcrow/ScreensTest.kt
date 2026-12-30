@@ -37,6 +37,8 @@ class ScreensTest {
     private val ctx = RuntimeEnvironment.getApplication()
     private lateinit var c: ActivityController<MainActivity>
     private var seen = Seen()
+    private var known = false
+    private var joined: Boolean? = null
     private var net: () -> Link = { Link.NONE }
 
     private val fake = object : Phone {
@@ -46,6 +48,8 @@ class ScreensTest {
         override fun router() = true
         override fun wifiAlive() = if (seen.wifiConnected) net() == Link.FULL else null
         override fun ownVpn() = "ok"
+        override fun homeWifi(spare: Boolean) = if (known) (if (spare) "Dva" else "Dom") to "Pass12345" else null
+        override fun join(spare: Boolean): Boolean { joined = spare; seen = seen.copy(wifiConnected = true, wifiChecked = net() == Link.FULL, wifiId = "j$spare"); return true }
     }
 
     @Before fun clean() {
@@ -308,6 +312,39 @@ class ScreensTest {
         }
     }
 
+    private fun until(a: Activity, t: String) {
+        val end = System.currentTimeMillis() + 8_000
+        while (texts(a).none { it.contains(t) } && System.currentTimeMillis() < end) { Thread.sleep(30); idle() }
+        assertTrue(texts(a).any { it.contains(t) })
+    }
+
+    /** Мы на запасном вайфае: пришло время, и на главном экране вопрос. «Не сейчас» откладывает на завтра. */
+    @Test fun asksToGoBack() {
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+        Engine.prefs.wifiName = "Dom"; Engine.prefs.spareName = "Dva"; known = true
+        Engine.prefs.askMain = System.currentTimeMillis() + 3_600_000; launch(); await("Интернет есть"); assertTrue(has("Починить свой вайфай")); shot("97_on_spare")
+        Engine.prefs.askMain = System.currentTimeMillis() - 1; await("Проверить, заработал ли"); shot("97_ask_main"); press("Не сейчас"); assertTrue(!has("Проверить, заработал ли"))
+        assertTrue(Engine.prefs.askMain > System.currentTimeMillis() + 12 * 3_600_000L)
+        Engine.prefs.askMain = System.currentTimeMillis() - 1; await("Проверить, заработал ли"); press("Да, проверить"); await("Твой вайфай работает!", 40); assertEquals(0L, Engine.prefs.askMain); shot("97_back")
+    }
+
+    @Test fun spareResultAndNote() {
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiId = "1"); known = true; net = { full(joined == true) }
+        launch(); await("интернета нет"); press("Починить"); await("Смотрю"); c.pause()
+        val nm = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java)); val end = System.currentTimeMillis() + 60_000
+        while (nm.size() == 0 && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); idle(); Thread.sleep(30) }
+        assertEquals(1, nm.size()); assertTrue(Engine.prefs.askMain > System.currentTimeMillis())
+        c.resume(); idle(); assertEquals(0, nm.size()); assertTrue(has("Я подключил запасной")); assertTrue(has("Починить свой вайфай")); shot("97_spare_done", whole = true)
+    }
+    private fun full(b: Boolean) = if (b) Link.FULL else Link.NONE
+
+    /** «Читать всё само»: каждый новый экран один раз, без касаний. */
+    @Test fun readsByItself() {
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+        Engine.prefs.readAll = true; launch(); Reader.ready = true; await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?")
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); assertTrue(Reader.last, Reader.last.contains("Что не открывается")); shot("97_kind")
+    }
+
     @Test fun prepare() {
         seen = Seen(wifiOn = true, wifiConnected = true)
         val a = Robolectric.buildActivity(PrepareActivity::class.java).setup()
@@ -317,9 +354,11 @@ class ScreensTest {
         while (texts(a.get()).none { it.contains("Ответ: можно") } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(30); idle() }
         assertTrue(seen.wifiOn); tap("Дальше")
         val edits = views(a.get().window.decorView).filterIsInstance<EditText>(); edits[0].setText("Dom"); edits[1].setText("Pass12345"); shot("95_pass", a.get(), whole = true); tap("Запомнить")
-        assertEquals("Dom", Engine.prefs.wifiName); Engine.note("сеть Dom, Pass12345"); assertTrue("Pass12345" !in Engine.report())
+        until(a.get(), "Ответ: запомнил"); assertEquals("Dom", Engine.prefs.wifiName); Engine.note("сеть Dom, Pass12345"); assertTrue("Pass12345" !in Engine.report())
+        tap("Дальше"); views(a.get().window.decorView).filterIsInstance<EditText>().let { it[0].setText("Dva"); it[1].setText("Word12345") }; shot("95_spare", a.get(), whole = true); tap("Запомнить")
+        until(a.get(), "Ответ: запомнил"); assertEquals("Dva", Engine.prefs.spareName); Engine.note("сеть Dva, Word12345"); assertTrue(Engine.report().let { "Word12345" !in it && "Dva" !in it })
         tap("Дальше"); tap("Дать разрешение"); tap("Дальше")
-        assertTrue(texts(a.get()).any { it.startsWith("Напоминание") }); tap("Пропустить"); Reader.ready = true; tap("Проверить голос"); tap("Дальше"); tap("Поставить значок"); shot("95_icon", a.get()); tap("Дальше")
+        assertTrue(texts(a.get()).any { it.startsWith("Уведомления") }); tap("Пропустить"); Reader.ready = true; tap("Проверить голос"); tap("Дальше"); shot("95_icon", a.get()); tap("Готово, поставил"); tap("Дальше")
         assertTrue(texts(a.get()).contains("Обновления")); tap("Пропустить")
         assertTrue(texts(a.get()).contains("Телефон готов")); assertTrue(Engine.prefs.prepared); shot("96_ready", a.get())
     }
@@ -454,17 +493,22 @@ class ScreensTest {
         val j = """{"tag_name":"v0.2.0","assets":[{"browser_download_url":"https://github.com/VladislavVest/vorontyor/releases/download/v0.2.0/a.apk"}]}"""
         assertEquals("0.2.0", Update.parse(j, "0.1.0 (тест 5)")?.version); assertNull(Update.parse(j, "0.2.0"))
         assertNull(Update.parse(j.replace("VladislavVest", "someone"), "0.1.0"))
+        val u = "https://github.com/VladislavVest/vorontyor/releases/download"
+        val list = """[{"tag_name":"v9.0.0","assets":[{"browser_download_url":"$u/v9.0.0/a.apk"}]},{"tag_name":"test-18","assets":[]},
+            {"tag_name":"test-9","assets":[{"browser_download_url":"$u/test-9/a.apk"}]},{"tag_name":"test-17","body":"Тест\r\n## 🆕 Что нового\r\n- 🐦 **Раз** и два\r\n- Три.\r\n- Четыре\r\n## Как поставить\r\n- Пять","assets":[{"browser_download_url":"$u/test-17/a.apk","size":6400000}]}]"""
+        assertEquals(Update.Fresh("тест 17", "$u/test-17/a.apk", "Раз и два.\nТри.", 7), Update.parseTests(list, 16)); assertNull(Update.parseTests(list, 17))
         assertNull("выпуск есть, а APK ещё собирается", Update.parse("""{"tag_name":"v0.2.0","assets":[]}""", "0.1.0"))
     }
 
     @Test fun updateIsOfferedAndExplained() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
-        Update.fresh = Update.Fresh("9.9.9", "https://github.com/x")
+        Update.fresh = Update.Fresh("9.9.9", "https://github.com/x", "Запасной вайфай: в своём нет интернета, ворон перейдёт на второй.\nВ конце ворон говорит, что было сломано и что он сделал.", 6)
         launch(); await("Интернет есть"); press("Обновить ворона")
         assertTrue(has("Вышла версия 9.9.9") && has("вернись ко мне")); shot("97_update")
-        press("Позже"); assertTrue(!has("Обновить ворона")); assertTrue(has("Интернет есть"))
+        press("Потом"); assertTrue(!has("Обновить ворона")); assertTrue(has("Интернет есть"))
         shadowOf(ctx.packageManager).setCanRequestPackageInstalls(true)
-        Engine.prefs.updateLater = 0; c.pause().resume(); idle(); press("Обновить ворона"); assertTrue(texts().contains("Обновить")); shot("98_update")
+        Engine.prefs.updateLater = 0; c.pause().resume(); idle(); press("Обновить ворона"); assertTrue(texts().contains("Обновить")); assertTrue(!has("Сейчас интернет мобильный")); shot("98_update")
+        seen = Seen(sim = true, mobileConnected = true, mobileData = true, mobileChecked = true); press("Потом"); Engine.prefs.updateLater = 0; await("Сейчас интернет мобильный"); c.pause().resume(); idle(); press("Обновить ворона"); assertTrue(has("6 мегабайт")); shot("98_update_mobile", whole = true)
         // установщик может прочитать только сам файл обновления
         Update.file(ctx).writeText("apk")
         val uri = android.net.Uri.parse("content://${ctx.packageName}.update/../../shared_prefs/crow.xml")

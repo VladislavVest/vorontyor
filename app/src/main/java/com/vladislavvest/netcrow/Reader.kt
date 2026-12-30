@@ -67,9 +67,10 @@ object Reader {
 
     private fun end(id: String?) { ui.post { if (id == "$turn") { reading = false; onChange?.invoke() } } }
 
-    fun read(text: String) {
+    /** asked = человек сам коснулся кнопки: тогда говорим и про выключенную громкость. */
+    fun read(text: String, asked: Boolean = true) {
         last = words(text)
-        if (ctx.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
+        if (asked && ctx.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
             Toast.makeText(ctx, "Прибавь громкость кнопкой сбоку, и меня станет слышно", Toast.LENGTH_LONG).show()
         turn++
         reading = tts?.speak(last, TextToSpeech.QUEUE_FLUSH, null, "$turn") == TextToSpeech.SUCCESS

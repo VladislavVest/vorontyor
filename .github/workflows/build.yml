@@ -1,6 +1,6 @@
 name: Сборка
 
-# push в main: пре-релиз test-N для проверки, приложение на телефонах его не видит.
+# push в main: пре-релиз test-N, описание из whatsnew.txt. Его предлагают себе только тестовые сборки, обычные его не видят.
 # Метка vX.Y.Z (GitHub, Releases, новый выпуск): к выпуску прикладывается APK, и телефоны предлагают обновиться.
 # Нужны два секрета: VORONTYOR_KEYSTORE_B64 и VORONTYOR_KEYSTORE_PASSWORD. Без них идут только проверки.
 on:
@@ -75,7 +75,7 @@ jobs:
         with:
           tag_name: test-${{ env.N }}
           name: Тест ${{ env.N }}
-          body: Тестовая сборка для автора. Ставится рядом с обычной.
+          body_path: whatsnew.txt
           target_commitish: ${{ github.sha }}
           prerelease: true
           make_latest: false

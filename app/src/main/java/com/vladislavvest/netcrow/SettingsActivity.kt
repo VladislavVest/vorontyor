@@ -100,6 +100,14 @@ class SettingsActivity : Activity() {
             hint("Они тихие. Когда телефон в беззвучном режиме, ворон молчит.")
         }, full(12))
 
+        col.addView(card("Чтение вслух").apply {
+            lateinit var b: android.widget.Button
+            fun name() = if (p.readAll) "Читать всё само: да" else "Читать всё само: нет"
+            b = button(look, name(), false) { p.readAll = !p.readAll; b.text = name() }
+            addView(b, full(8))
+            hint(if (Reader.ready == false) "На этом телефоне нет русского голоса. Поставить его поможет «Подготовить телефон»." else "Для тех, кому трудно читать: ворон сам прочитает каждый экран. Иначе читает, только если коснуться «Прочитать вслух».")
+        }, full(12))
+
         col.addView(button(look, "Готово", true) { finish() }, full(16))
         if (Update.on) col.addView(card("Обновления").apply {
             val word = label(look, 18f).apply { gravity = Gravity.START; text = "Ворон сам смотрит, нет ли новой версии, и предлагает её на главном экране." }

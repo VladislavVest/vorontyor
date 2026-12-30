@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.provider.Settings
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
@@ -19,12 +20,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-/** Обновления из выпусков GitHub. Тестовые сборки не обновляются: у них другое имя пакета. */
+/** Обновления из выпусков GitHub. Обычная версия видит только обычные выпуски, тестовая только сборки test-N: это два разных приложения. */
 @SuppressLint("StaticFieldLeak") // хранит только applicationContext
 object Update {
-    val on get() = BuildConfig.UPDATE_REPO.isNotEmpty() && !BuildConfig.TEST_BUILD
+    val on get() = BuildConfig.UPDATE_REPO.isNotEmpty()
 
-    data class Fresh(val version: String, val apk: String)
+    /** news = что нового, коротко; mb = сколько качать, 0 = неизвестно. */
+    data class Fresh(val version: String, val apk: String, val news: String = "", val mb: Int = 0)
 
     /** loading = проценты, -1 не качаем. */
     var fresh: Fresh? = null
@@ -45,9 +47,31 @@ object Update {
         val o = JSONObject(json)
         val v = o.getString("tag_name").trimStart('v', 'V', '.')
         if (!newer(v, mine.substringBefore(' '))) return null
+        return fresh(o, v)
+    }
+
+    /** Список выпусков, для тестовой сборки: самая новая test-N, если она новее моей. */
+    fun parseTests(json: String, mine: Int): Fresh? {
+        val all = JSONArray(json)
+        return (0 until all.length()).map { all.getJSONObject(it) }
+            .mapNotNull { o -> Regex("test-(\\d{1,6})").matchEntire(o.getString("tag_name"))?.let { it.groupValues[1].toInt() to o } }
+            .filter { it.first > mine }.sortedByDescending { it.first }.firstNotNullOfOrNull { (n, o) -> fresh(o, "тест $n") }
+    }
+
+    private fun fresh(o: JSONObject, v: String): Fresh? {
         val files = o.getJSONArray("assets")
-        val url = (0 until files.length()).map { files.getJSONObject(it).getString("browser_download_url") }.firstOrNull { it.endsWith(".apk") } ?: return null
-        return if (url.startsWith("https://github.com/${BuildConfig.UPDATE_REPO}/", ignoreCase = true)) Fresh(v, url) else null
+        val f = (0 until files.length()).map { files.getJSONObject(it) }.firstOrNull { it.getString("browser_download_url").endsWith(".apk") } ?: return null
+        val url = f.getString("browser_download_url")
+        if (!url.startsWith("https://github.com/${BuildConfig.UPDATE_REPO}/", ignoreCase = true)) return null
+        return Fresh(v, url, news(o.optString("body")), ((f.optLong("size") + 999_999) / 1_000_000).toInt())
+    }
+
+    /** Первые два пункта из раздела «Что нового», без значков и разметки. */
+    internal fun news(body: String): String {
+        val all = body.lines().dropWhile { !it.contains("Что нового", true) }.drop(1).takeWhile { !it.trim().startsWith("#") }
+        return all.map { it.trim() }.filter { it.startsWith("- ") || it.startsWith("* ") }
+            .map { l -> l.drop(2).replace(Regex("[*_`]"), "").replace(Regex("^[^\\p{L}\\p{N}«]+"), "").trim() }
+            .filter { it.isNotEmpty() && it.length <= 120 }.take(2).joinToString("\n") { it.trimEnd('.') + "." }
     }
 
     fun newer(a: String, b: String): Boolean {
@@ -57,18 +81,21 @@ object Update {
         return false
     }
 
-    /** Предложить на главном экране: версия найдена и «Позже» не нажимали сегодня. */
+    /** Предложить на главном экране: версия найдена и «Потом» не нажимали сегодня. */
     fun offer(p: Prefs) = on && fresh != null && System.currentTimeMillis() > p.updateLater
 
     /** Тихо, не чаще раза в 6 часов. answer: true нашли, false новее нет, null не вышло спросить. */
     fun check(c: Context, now: Boolean = false, answer: (Boolean?) -> Unit = {}) {
         if (!on || quiet || !now && checkedAt > 0 && Engine.now() - checkedAt < 6 * 3_600_000) return
+        if (checkedAt == 0L && loading < 0) file(c).delete() // остался от прошлого обновления
         checkedAt = Engine.now()
         val mine = c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty()
         thread(name = "update") {
             val r = try {
-                val h = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest")
-                if (h.responseCode == 404) Result.success(null) else Result.success(parse(h.inputStream.use { it.reader().readText() }, mine))
+                val h = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases" + if (BuildConfig.TEST_BUILD) "?per_page=20" else "/latest")
+                if (h.responseCode == 404) Result.success(null) else Result.success(
+                    h.inputStream.use { it.reader().readText() }.let { if (BuildConfig.TEST_BUILD) parseTests(it, BuildConfig.VERSION_CODE) else parse(it, mine) },
+                )
             } catch (e: Exception) {
                 Result.failure(e)
             }

@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var more: TextView
     private var shown: Stage? = null
     private var greeting: Hello? = null
+    /** На главном экране вопрос про свой вайфай. */
+    private var offered = false
     private var wifiNet: Boolean? = null
     private var lastSeen: Seen? = null
     private var asking = false
@@ -77,6 +79,12 @@ class MainActivity : Activity() {
         Engine.start(this)
         Sounds.init(this)
         Reader.init(this)
+        // тест 15 ставил второй значок, и ворон на экране двоился; убрать его за человека Android не даёт, только погасить
+        try {
+            getSystemService(android.content.pm.ShortcutManager::class.java)?.run {
+                if (pinnedShortcuts.any { it.id == "fix" && it.isEnabled }) disableShortcuts(listOf("fix"), "Этот значок лишний, его можно удалить. Открой ворона рядом")
+            }
+        } catch (_: Exception) { }
         build()
         if (!Engine.prefs.setupDone) {
             Engine.prefs.setupDone = true
@@ -87,13 +95,16 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Engine.awaySince = 0
+        Notes.clear(this)
         if (Engine.prefs.theme != shownTheme) build()
         shown = null
         val back = updating
         Engine.dropStale()
+        // итог давно прочитан, а мы на запасном: пора спросить про свой вайфай
+        if ((Engine.screen as? Stage.Done)?.o?.ok == true && Engine.askMain()) Engine.home()
         Engine.onChange = ::draw
         Update.onChange = { if (updating) updatePage() else if (Engine.screen is Stage.Home && !aside) { shown = null; draw() } }
-        Reader.onChange = { say.sayState() }
+        Reader.onChange = { say.sayState(); if (!Reader.reading) aloud() }
         Update.check(this)
         Engine.askSystem = {
             @Suppress("DEPRECATION")
@@ -290,12 +301,25 @@ class MainActivity : Activity() {
         val s = Engine.screen
         val home = s is Stage.Home && !aside
         turnedAt = Engine.now()
+        aloud()
         gear.visibility = if (home) View.VISIBLE else View.GONE
         back.visibility = if (home) View.GONE else if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
         hints.visibility = if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
     }
 
     private var turnedAt = 0L
+    private var told = ""
+    private val auto = Runnable {
+        val text = speech()
+        // один и тот же экран сам второй раз не читаем
+        if (text != told && Update.loading < 0) { told = text; Reader.read(text, asked = false) }
+    }
+
+    /** «Читать всё само»: чуть позже, когда экран уже нарисован и звук касания стих. */
+    private fun aloud() {
+        ui.removeCallbacks(auto)
+        if (Engine.prefs.readAll && Reader.ready == true) ui.postDelayed(auto, 700)
+    }
 
     /** Открываются поверх, шаг не теряется. Слово с этого экрана показываем сразу. */
     private fun openHints() = WordsActivity.open(
@@ -327,7 +351,7 @@ class MainActivity : Activity() {
         val phone = Engine.phone!!
         val s = phone.look()
         if (s != lastSeen) { if (s.wifiConnected != lastSeen?.wifiConnected || s.vpn != lastSeen?.vpn) wifiNet = null; lastSeen = s; askAt = 0 }
-        if (!aside && hello(s, wifiNet) != greeting) { shown = null; draw() }
+        if (!aside && (hello(s, wifiNet) != greeting || Engine.askMain() != offered)) { shown = null; draw() }
         if (asking || !s.wifiConnected || s.vpn || Engine.now() < askAt) return
         asking = true
         thread(name = "wifi") {
@@ -351,6 +375,13 @@ class MainActivity : Activity() {
         pic(Pic.HELLO)
         val s = Engine.phone!!.look()
         val h = hello(s, wifiNet).also { greeting = it }
+        offered = Engine.askMain()
+        if (offered) {
+            say("Проверить, заработал ли твой вайфай?", "Я подключал тебя к запасному. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, я сам верну запасной.")
+            add("Да, проверить", true) { Engine.main(false) }
+            add("Не сейчас", false) { Engine.notNow(); shown = null; draw() }
+            return
+        }
         val soon = Engine.payment.soon()
         if (soon != null) {
             say(h.title, "${h.body}\n\n$soon платить за домашний интернет.")
@@ -362,12 +393,14 @@ class MainActivity : Activity() {
         if (h.fine) {
             add("Открыть Яндекс", true) { yandex() }
             add(ONE, false) { Engine.one() }
-            add("Починить", false) { Engine.repair() }
+            // одна кнопка починки, а не две похожие
+            if (Engine.prefs.askMain > 0) add(OWN, false) { Engine.main(true) } else add("Починить", false) { Engine.repair() }
             if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
             return
         }
         if (h.wifi) add("Починить вайфай", true) { Engine.repair(wifi = true) }
         add(if (h.wifi) "Проверить интернет" else "Починить", !h.wifi) { Engine.repair() }
+        if (h.wifi && Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
     }
 
     private fun done(o: Outcome) {
@@ -381,6 +414,7 @@ class MainActivity : Activity() {
             // чтобы человек сам убедился; Яндекс открывается и без VPN
             if (!o.still) add("Открыть Яндекс", true) { yandex() }
             add(if (o.still) "Понятно" else "Спасибо", o.still) { Engine.home() }
+            if (o.spare == true) add(OWN, false) { Engine.main(true) }
             if (o.one) add(ONE, false) { Engine.one() }
             if (o.wifi) add("Починить вайфай", false) { Engine.repair(wifi = true) }
             if (o.tell) add(callName(), false) { writeTo(o.sms) }
@@ -452,12 +486,14 @@ class MainActivity : Activity() {
         }
         val can = Update.allowed(this)
         say(
-            "Вышла версия ${f.version}", (if (Update.failed) "В прошлый раз не вышло, попробуем снова.\n\n" else "Настройки и записи останутся на месте.\n\n") +
+            if (BuildConfig.TEST_BUILD) "Вышел ${f.version}" else "Вышла версия ${f.version}", (if (f.news.isEmpty() || Update.failed) "" else "Что нового:\n${f.news}\n\n") +
+                (if (Engine.phone!!.look().wifiConnected) "" else "Сейчас интернет мобильный, а скачать надо ${if (f.mb > 0) count(f.mb.toLong(), "мегабайт", "мегабайта", "мегабайт") else "новую версию"}. По вайфаю это бесплатно.\n\n") +
+                (if (Update.failed) "В прошлый раз не вышло, попробуем снова.\n\n" else "Настройки и записи останутся на месте.\n\n") +
                 if (can) "1. Один раз коротко коснись большой кнопки ниже. Подожди, пока я скачаю.\n2. Телефон спросит, обновить ли приложение. Один раз коротко коснись слова «Обновить» или «Установить»."
                 else "1. Один раз коротко коснись большой кнопки ниже. Откроются настройки.\n2. Там серый ползунок. Один раз коротко коснись его, он станет цветным. Так телефон разрешит мне обновляться.\n3. Потом вернись ко мне.",
         )
         if (can) add("Обновить", true) { Update.load(this) } else add("Открыть настройки", true) { go(Update.permission(this)) }
-        add("Позже", false) { Engine.prefs.updateLater = System.currentTimeMillis() + 3 * 86_400_000L; shown = null; draw() }
+        add("Потом", false) { Engine.prefs.updateLater = System.currentTimeMillis() + 3 * 86_400_000L; shown = null; draw() }
     }
 
     private fun clean() { aside = true; top(); bubble.visibility = View.GONE; buttons.removeAllViews(); scroll.scrollTo(0, 0) }
@@ -617,6 +653,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val ASK_VPN = 7
+        const val OWN = "Починить свой вайфай"
         const val ONE = "Не открывается что-то одно"
     }
 }

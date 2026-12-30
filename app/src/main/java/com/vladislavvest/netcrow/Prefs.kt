@@ -17,6 +17,17 @@ class Prefs(val p: SharedPreferences) {
     /** Название и пароль домашнего вайфая. Только в телефоне: в записи и сообщения не попадают. */
     var wifiName by text("wifi_name")
     var wifiPass by text("wifi_pass")
+    /** Вторая сеть на случай, когда в своей нет интернета. */
+    var spareName by text("spare_name")
+    var sparePass by text("spare_pass")
+    /** Когда спросить, не вернуться ли на свой вайфай. 0 = мы не на запасном. */
+    var askMain: Long
+        get() = p.getLong("ask_main", 0)
+        set(v) = p.edit().putLong("ask_main", v).apply()
+    /** Читать каждый экран вслух без нажатия. */
+    var readAll: Boolean
+        get() = p.getBoolean("read_all", false)
+        set(v) = p.edit().putBoolean("read_all", v).apply()
     var theme: Theme
         get() = Theme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: Theme.AUTO
         set(v) = p.edit().putString("theme", v.name).apply()

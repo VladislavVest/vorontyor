@@ -103,10 +103,28 @@ object Engine {
             screen = Stage.Done(Outcome(false, "Меня прервали", "Телефон закрыл приложение, пока я чинил. Один раз коротко коснись кнопки «Проверить ещё раз», и я начну заново.", "Нет интернета? Ворон не успел проверить."), now())
         }
         PayReminder.schedule(ctx)
+        BackHome.schedule(ctx)
+        val dirty = phone!!
+        if (screen !is Stage.Work) thread { dirty.settle() }
     }
 
     /** wifi = интернет уже есть через мобильный, но просят оживить и домашний вайфай. */
     fun repair(wifi: Boolean = false) = work { it.run(wifi) }
+
+    /** С запасного вайфая на свой: починить его или только посмотреть, не ожил ли. */
+    fun main(fix: Boolean) = work { it.main(fix) }
+
+    /** Пора спросить, не вернуться ли на свой вайфай. */
+    fun askMain() = prefs.askMain.let { it > 0 && System.currentTimeMillis() >= it } && phone!!.homeWifi(true) != null && phone!!.look().let { it.wifiConnected && !it.vpn }
+
+    fun notNow() { prefs.askMain = BackHome.tomorrow(); BackHome.schedule(ctx); note("Вернуться на свой вайфай: не сейчас") }
+
+    /** Где оказались после починки: на запасном через несколько часов спросим про свой, а если уже спрашивали, то завтра. */
+    private fun landed(spare: Boolean?) {
+        if (spare == null) return
+        prefs.askMain = if (!spare) 0 else if (prefs.askMain == 0L) BackHome.soon() else BackHome.tomorrow()
+        BackHome.schedule(ctx)
+    }
 
     /** Интернет есть, не открывается что-то одно. */
     fun one() = work { it.one() }
@@ -148,6 +166,8 @@ object Engine {
             val o = try {
                 job(Doctor(t.phone, t.face, t.bill))
             } catch (_: Stopped) {
+                // остановили посреди переключения: если новой починки нет, возвращаем телефону обе сети
+                if (screen is Stage.Home) phone!!.settle()
                 return@thread
             } catch (_: Tape.Further) {
                 ui.post { if (id == run) back() }
@@ -156,11 +176,14 @@ object Engine {
                 note("Ошибка: ${e.javaClass.simpleName}: ${e.message}")
                 Outcome(false, "Не получилось", "Я споткнулся на ровном месте. Попробуй ещё раз.", "Интернет не работает, ворон не смог разобраться.")
             }
+            if (id == run) phone!!.settle()
             ui.post {
                 if (id != run) return@post
+                landed(o.spare)
                 note("Итог: ${o.title}. ${o.body.replace("\n\n", " ")}")
                 prefs.p.edit().putString("result", toJson(o)).putBoolean("busy", false).commit()
                 show(Stage.Done(o, now()))
+                if (onChange == null && o.ok && !o.still) Notes.done(ctx)
             }
         }
     }
@@ -170,7 +193,7 @@ object Engine {
         if (screen !== was) return
         tape = null
         val o = Outcome(
-            true, if (was.o.needWifi) "Готово! Вайфай работает" else "Готово! Интернет работает", "Интернет вернулся, можно пользоваться.",
+            true, if (was.o.needWifi) "Готово! Вайфай работает" else "Готово! Интернет работает", (if (was.o.made.isEmpty()) "" else was.o.made + "\n\n") + "Интернет вернулся, можно пользоваться.",
         )
         note("Вернулся, пока показывали итог")
         prefs.p.edit().putString("result", toJson(o)).commit()
@@ -297,15 +320,15 @@ object Engine {
     fun report(): String {
         val day = SimpleDateFormat("dd.MM HH:mm:ss", Locale.ROOT)
         var all = synchronized(log) { log.joinToString("\n") { day.format(Date(it.substringBefore('|').toLong())) + " " + it.substringAfter('|') } }
-        for (x in listOf(prefs.helper, prefs.helperPhone, prefs.ispPhone, prefs.contract, prefs.wifiName, prefs.wifiPass)) if (x.length > 1) all = all.replace(x, "***")
+        for (x in listOf(prefs.helper, prefs.helperPhone, prefs.ispPhone, prefs.contract, prefs.wifiName, prefs.wifiPass, prefs.spareName, prefs.sparePass)) if (x.length > 1) all = all.replace(x, "***")
         all = all.replace(Regex("(надо было|срок был) \\d+ [а-я]+"), "$1 ***").replace(Regex("\\+?\\d[\\d ()-]{8,}\\d"), "***")
         return all.ifEmpty { "Пока пусто: ворон ещё ничего не чинил." }
     }
 
     private fun toJson(o: Outcome) = JSONObject().put("ok", o.ok).put("title", o.title).put("body", o.body)
-        .put("sms", o.sms).put("helper", o.helper).put("isp", o.isp).put("tell", o.tell).put("wifi", o.wifi).put("needWifi", o.needWifi).put("one", o.one).put("say", o.say).put("still", o.still).toString()
+        .put("sms", o.sms).put("helper", o.helper).put("isp", o.isp).put("tell", o.tell).put("wifi", o.wifi).put("needWifi", o.needWifi).put("one", o.one).put("say", o.say).put("still", o.still).put("spare", o.spare).put("made", o.made).toString()
 
     private fun fromJson(s: String) = JSONObject(s).let {
-        Outcome(it.getBoolean("ok"), it.getString("title"), it.getString("body"), it.getString("sms"), it.getBoolean("helper"), it.getBoolean("isp"), it.optBoolean("tell"), it.optBoolean("wifi"), it.optBoolean("needWifi"), it.optBoolean("one"), it.optString("say"), it.optBoolean("still"))
+        Outcome(it.getBoolean("ok"), it.getString("title"), it.getString("body"), it.getString("sms"), it.getBoolean("helper"), it.getBoolean("isp"), it.optBoolean("tell"), it.optBoolean("wifi"), it.optBoolean("needWifi"), it.optBoolean("one"), it.optString("say"), it.optBoolean("still"), if (it.has("spare")) it.getBoolean("spare") else null, it.optString("made"))
     }
 }

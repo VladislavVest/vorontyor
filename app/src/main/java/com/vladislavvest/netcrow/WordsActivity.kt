@@ -66,7 +66,7 @@ enum class Word(val title: String, val scene: Scene?, val sign: Pic?, val text: 
             Ask.WIFI_ON -> listOf(WIFI, SHADE)
             Ask.MOBILE -> listOf(MOBILE, SHADE)
             Ask.VPN, Ask.VPN_BY_HAND -> listOf(VPN)
-            Ask.AT_HOME, Ask.PICK_WIFI -> listOf(ROUTER, WIFI)
+            Ask.AT_HOME, Ask.PICK_WIFI, Ask.PICK_SPARE -> listOf(ROUTER, WIFI)
             Ask.RED_LAMP, Ask.RED_AGAIN -> listOf(ROUTER, LAMPS)
             Ask.CABLES -> listOf(CABLE, ROUTER, LAMPS)
             Ask.PLUG -> listOf(ROUTER)
