@@ -13,6 +13,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -169,7 +172,9 @@ class PrepareActivity : Activity() {
         }
         fun text(s: String, size: Float = 20f, bold: Boolean = false, top: Int = 8, middle: Boolean = false) =
             card.addView(label(look, size, bold).apply { text = s; if (!middle) gravity = Gravity.START }, full(top))
-        fun add(s: String, main: Boolean, press: () -> Unit) = col.addView(button(look, s, main) { if (!busy) { Sounds.play(Snd.TAP); press() } }, full(if (main) 14 else 10))
+        /** Под названием мелко, что будет, если выбрать. */
+        fun two(name: String, what: String) = SpannableString("$name\n$what").apply { setSpan(RelativeSizeSpan(.72f), name.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        fun add(s: CharSequence, main: Boolean, press: () -> Unit) = col.addView(button(look, s, main) { if (!busy) { Sounds.play(Snd.TAP); press() } }, full(if (main) 14 else 10))
         fun crow(s: Scene) = col.addView(CrowView(this).apply { show(s) }, LinearLayout.LayoutParams(dp(180), dp(180)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
         val all = parts
         val part = all.getOrNull(at)
@@ -179,9 +184,9 @@ class PrepareActivity : Activity() {
             text("Привет! Я ${getString(R.string.app_name)}, чиню интернет", 28f, true, 0, true)
             text("Кто меня настраивает?", 24f, true, 12, true)
             text("Это пара минут. Любой шаг можно пропустить, чинить я всё равно буду.", middle = true)
-            add("Ставлю маме или папе", true) { choose(false) }
-            add("Себе", false) { choose(true) }
-            add("Потом", false, ::later)
+            add(two("Ставлю маме или папе", "Спрячу настройки от случайных касаний, предложу чтение вслух"), true) { choose(false) }
+            add(two("Себе", "На два шага короче, настройки открыты сразу"), false) { choose(true) }
+            add(two("Потом", "Чинить буду и так, настройка в шестерёнке"), false, ::later)
         } else if (part == null) {
             Engine.prefs.prepared = true
             val self = Engine.prefs.self

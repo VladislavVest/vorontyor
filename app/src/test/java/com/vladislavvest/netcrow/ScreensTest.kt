@@ -384,10 +384,10 @@ class ScreensTest {
         launch(); assertEquals(PrepareActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
         seen = Seen(wifiOn = true, wifiConnected = true)
         val a = Robolectric.buildActivity(PrepareActivity::class.java).setup()
-        fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text == t }.performClick(); idle() }
+        fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.lines()[0] == t }.performClick(); idle() }
         fun type(vararg x: String) = views(a.get().window.decorView).filterIsInstance<EditText>().let { e -> x.forEachIndexed { i, v -> e[i].setText(v) } }
         fun title(t: String) = assertTrue("$t: ${texts(a.get())}", texts(a.get()).contains(t))
-        idle(); title("Кто меня настраивает?"); shot("95_hello", a.get()); tap("Ставлю маме или папе"); assertTrue(Engine.prefs.setupDone)
+        idle(); title("Кто меня настраивает?"); assertEquals("обещанные два шага", 2, Setup.items().size.let { n -> Engine.prefs.self = true; (n - Setup.items().size).also { Engine.prefs.self = false } }); shot("95_hello", a.get()); tap("Ставлю маме или папе"); assertTrue(Engine.prefs.setupDone)
         title("Вайфай"); shot("95_wifi", a.get()); tap("Проверить вайфай")
         val end = System.currentTimeMillis() + 8_000
         while (texts(a.get()).none { it.startsWith("Готово: ") } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(30); idle() }
@@ -417,7 +417,7 @@ class ScreensTest {
     @Test fun setupForMyselfOrLater() {
         Engine.prefs.setupDone = false
         fun open() = Robolectric.buildActivity(PrepareActivity::class.java).setup().also { idle() }
-        fun tap(a: Activity, t: String) { views(a.window.decorView).filterIsInstance<Button>().first { it.text == t }.performClick(); idle() }
+        fun tap(a: Activity, t: String) { views(a.window.decorView).filterIsInstance<Button>().first { it.text.lines()[0] == t }.performClick(); idle() }
         val l = open().get(); tap(l, "Потом"); assertTrue(l.isFinishing && Engine.prefs.setupDone); launch(); assertNull(shadowOf(c.get()).nextStartedActivity)
         val a = open().get(); tap(a, "Себе")
         while (texts(a).none { it == "Готово!" }) { assertTrue(texts(a).none { it.contains("мам", true) || it.contains("помощник", true) }); tap(a, "Пропустить") }
