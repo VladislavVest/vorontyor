@@ -226,7 +226,7 @@ class ScreensTest {
 
     /** Гриб и ёлка отзываются, а кнопка и подложка поверх них нет. */
     @Test fun mushroomAndFirReact() {
-        for ((t, y) in listOf(Theme.FOREST to 695, Theme.WINTER to 640, Theme.SPRING to 121, Theme.SUMMER to 680)) {
+        for ((t, y) in listOf(Theme.FOREST to 695, Theme.WINTER to 640, Theme.SPRING to 121, Theme.SUMMER to 680, Theme.DAY to 690, Theme.NIGHT to 700)) {
             Engine.prefs.theme = t; Engine.show(Stage.Done(Outcome(true, "Готово", "Да.", still = true, helper = false), Engine.now())); launch()
             val d = views(c.get().window.decorView).filterIsInstance<Drift>().first()
             fun touch(px: Int, py: Int) {
@@ -235,7 +235,7 @@ class ScreensTest {
                 idle()
             }
             d.frozen = 5f; Sounds.last = null
-            touch(180, 690); assertNull("пустое место молчит", Sounds.last)
+            touch(180, if (t == Theme.DAY || t == Theme.NIGHT) 590 else 690); assertNull("пустое место молчит", Sounds.last)
             // шляпка гриба: сверху экрана вычтена полоска состояния
             touch(when (t) { Theme.FOREST -> 33; Theme.WINTER -> 20; Theme.SPRING -> 28; else -> 23 }, y); assertEquals(Snd.TAP, Sounds.last?.first)
             for ((i, f) in listOf(5.1f, 5.4f, 6f, 6.9f, 7.8f).withIndex()) { d.frozen = f; d.invalidate(); shot("7${t.ordinal}_$i") }
@@ -702,6 +702,42 @@ class ScreensTest {
         assertEquals(listOf(4, 4, 3, 3, 2, 2, 1), listOf(-30, -60, -61, -70, -71, -80, -81).map { Signal.of(it).bars })
     }
 
+    /** «Без картинки» сразу меняет вид, а на главном экране фон простой. */
+    @Test fun plainBackground() {
+        fun drift(a: Activity) = views(a.window.decorView).count { it is Drift }
+        for (t in listOf(Theme.DAY, Theme.NIGHT, Theme.FOREST)) {
+            Engine.prefs.theme = t; Engine.prefs.plain = false
+            val a = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle(); assertEquals(1, drift(a.get()))
+            shot("87_${t.name}", a.get(), whole = true)
+            views(a.get().window.decorView).filterIsInstance<android.widget.CheckBox>().single().performClick(); idle()
+            assertTrue(Engine.prefs.plain); assertEquals(0, drift(a.get())); assertEquals(t, Engine.prefs.theme); shot("88_${t.name}", a.get(), whole = true)
+            Engine.show(Stage.Home(Engine.now())); launch(); assertEquals(0, drift(c.get()))
+        }
+        Engine.prefs.plain = false; c.pause().resume(); idle(); assertEquals("вернулись из настроек", 1, drift(c.get()))
+    }
+
+    /** Все гости дневной и ночной темы выглядывают и прячутся. */
+    @Test fun guestsComeOut() {
+        for (t in listOf(Theme.DAY, Theme.NIGHT)) {
+            Engine.prefs.theme = t; Engine.show(Stage.Home(Engine.now())); launch()
+            val d = views(c.get().window.decorView).filterIsInstance<Drift>().first()
+            val m = ((d.parent as android.view.ViewGroup).getChildAt(0) as android.widget.ImageView).imageMatrix
+            for (s in if (t == Theme.DAY) Spot.DAY else Spot.NIGHT) {
+                val o = floatArrayOf(s.midX, (s.top + s.base) / 2); m.mapPoints(o)
+                val from = 5f + 10 * (s.guest?.ordinal ?: 20) + s.midX / 500
+                d.frozen = from; assertTrue("$t ${s.guest}", d.tap(o[0], o[1]))
+                if (System.getenv("SHOTS") != null) for (f in listOf(.35f, 1f, 1.9f, 2.8f)) {
+                    d.frozen = from + f
+                    val b = android.graphics.Bitmap.createBitmap(d.width, d.height, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(b)
+                    (d.parent as android.view.ViewGroup).getChildAt(0).draw(cv); d.draw(cv)
+                    val p = floatArrayOf(s.midX, (s.top + s.base) / 2); m.mapPoints(p)
+                    val w = 340; val x = (p[0].toInt() - w / 2).coerceIn(0, b.width - w); val y = (p[1].toInt() - w / 2).coerceIn(0, b.height - w)
+                    java.io.File(System.getenv("SHOTS"), "guest_${t.name}_${s.guest}_${s.midX.toInt()}_$f.png").outputStream().use { android.graphics.Bitmap.createBitmap(b, x, y, w, w).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+        }
+    }
+
     @Test fun pictures() {
         for ((i, t) in listOf(Theme.DAY, Theme.NIGHT, Theme.WINTER, Theme.FOREST, Theme.SPRING, Theme.SUMMER).withIndex()) {
             Engine.prefs.theme = t
@@ -718,7 +754,7 @@ class ScreensTest {
         Engine.show(Stage.Asking(Question(Ask.RED_LAMP, Pic.LAMP, "Горит красная лампочка?", "Посмотри на коробочку с рожками. И на вторую коробочку с лампочками, если она есть.", yes = "Да, красная", no = "Нет", third = "Вообще ничего не горит"), Engine.now()))
         shot("21_lamp")
         for ((n, p) in listOf(Pic.BOX, Pic.LIGHT, Pic.CABLE, Pic.PLUG, Pic.UNPLUG, Pic.BILL).withIndex()) {
-            Engine.prefs.theme = Theme.entries[1 + n % 4]
+            Engine.prefs.theme = Theme.entries[1 + n % 4]; Engine.prefs.plain = n > 3
             launch()
             Engine.show(Stage.Asking(Question(Ask.ROUTER, p, "Выключим и включим", "Выдерни из розетки коробочку с рожками. И вторую, с лампочками, если она есть. Сосчитай до десяти. Включи сначала ту, что с лампочками, потом с рожками.", yes = "Готово", no = "Не могу"), Engine.now()))
             shot("4$n")

@@ -92,6 +92,16 @@ class SettingsActivity : Activity() {
                 },
                 full(8),
             )
+            addView(android.widget.CheckBox(this@SettingsActivity).apply {
+                text = "Без картинки"
+                textSize = 20f
+                setTextColor(look.ink)
+                buttonTintList = android.content.res.ColorStateList.valueOf(if (look.dark) 0xFFF08A35.toInt() else look.main)
+                minHeight = dp(56)
+                isChecked = p.plain
+                setOnCheckedChangeListener { _, on -> Sounds.play(Snd.TAP); p.plain = on; rebuild() }
+            }, full(8))
+            hint("Простой фон, светлый или тёмный, как у выбранной темы.")
         }, full(12))
 
         col.addView(card("Звуки").apply {

@@ -14,10 +14,13 @@ import kotlin.math.sin
  * Гриб, ёлка, цветок или скворечник на рисованном фоне. По нажатию этот кусочек самого фона мягко гнётся сеткой, края стоят на месте,
  * поэтому ничего не двоится и не просвечивает. Все числа в точках картинки фона.
  */
-class Spot(private val kind: Kind, private val left: Float, private val top: Float, private val right: Float, private val base: Float, val guest: Guest? = null, val doorX: Float = 0f, val doorY: Float = 0f) {
+class Spot(private val kind: Kind, private val left: Float, internal val top: Float, private val right: Float, internal val base: Float, val guest: Guest? = null, val doorX: Float = 0f, val doorY: Float = 0f) {
     /** Гриб пружинит, ёлка и цветы гнутся от земли, скворечник и ягоды качаются на весу. */
-    enum class Kind { MUSHROOM, GROWS, HANGS }
-    enum class Guest { BIRD, BEE }
+    enum class Kind { MUSHROOM, GROWS, HANGS, STILL }
+    enum class Guest { BIRD, BEE, SUN, RAIN, BUTTERFLY, HEDGEHOG, HOPPER, MOON, COMET, CAT, SMOKE, OWL, FIREFLIES }
+
+    /** Солнце, облака, месяц и домик не гнутся, у них своё представление. */
+    val still get() = kind == Kind.STILL
 
     private val high = base - top
     private val wide = right - left
@@ -31,6 +34,8 @@ class Spot(private val kind: Kind, private val left: Float, private val top: Flo
     var start = -100f
 
     fun hit(x: Float, y: Float, slack: Float) = x > left - slack && x < right + slack && y > top - slack && y < base + slack
+    /** Из нескольких подходящих выбираем того, к кому ближе: у мелких преимущество. */
+    fun far(x: Float, y: Float) = abs(x - midX) / wide + abs(y - (top + base) / 2) / high + wide / 4000
     fun busy(t: Float) = t - start in 0f..if (guest != null) VISIT else LONG
     /** Точка на шляпке или на ветках, откуда сыплется. */
     fun from(a: Float, b: Float): Pair<Float, Float> =
@@ -45,7 +50,7 @@ class Spot(private val kind: Kind, private val left: Float, private val top: Flo
         val up = if (kind == Kind.HANGS) { if (y > base) (area.bottom - y) / (area.bottom - base).coerceAtLeast(1f) else 1f } else if (y < top) (y - area.top) / (top - area.top) else 1f
         val w = ease(side) * ease(up)
         out[0] = 0f; out[1] = 0f
-        if (h <= 0 || age < 0 || age > LONG) return
+        if (still || h <= 0 || age < 0 || age > LONG) return
         // последняя треть секунды доводит ровно до нуля
         val fade = exp(-2.6f * age) * ease((LONG - age) / .35f)
         if (kind == Kind.GROWS) out[0] = w * .085f * high * h.coerceAtMost(1f).pow(1.4f) * sin(age * 13f) * fade
@@ -58,7 +63,7 @@ class Spot(private val kind: Kind, private val left: Float, private val top: Flo
     }
 
     fun draw(c: Canvas, back: Bitmap, t: Float, p: Paint) {
-        if (t - start !in 0f..LONG) return
+        if (still || t - start !in 0f..LONG) return
         val b = piece ?: Bitmap.createBitmap(back, area.left.toInt(), area.top.toInt(), area.width().toInt(), area.height().toInt()).also { piece = it }
         val o = FloatArray(2)
         var i = 0
@@ -75,6 +80,19 @@ class Spot(private val kind: Kind, private val left: Float, private val top: Flo
         const val LONG = 1.8f
         const val VISIT = 3.6f
         private fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+        val DAY get() = listOf(
+            Spot(Kind.STILL, 700f, 74f, 844f, 218f, Guest.SUN),
+            Spot(Kind.STILL, 0f, 24f, 370f, 166f, Guest.RAIN, 190f, 160f), Spot(Kind.STILL, 0f, 198f, 190f, 276f, Guest.RAIN, 180f, 262f), Spot(Kind.STILL, 748f, 225f, 941f, 318f, Guest.RAIN, 775f, 306f),
+            Spot(Kind.GROWS, 22f, 1375f, 168f, 1640f, Guest.BEE, 105f, 1518f), Spot(Kind.HANGS, 200f, 1438f, 272f, 1582f, Guest.HEDGEHOG, 340f, 1610f),
+            Spot(Kind.GROWS, 765f, 1340f, 918f, 1500f, Guest.BUTTERFLY, 807f, 1426f), Spot(Kind.HANGS, 735f, 1498f, 812f, 1568f, Guest.HEDGEHOG, 640f, 1625f),
+            Spot(Kind.STILL, 300f, 1400f, 660f, 1660f, Guest.HOPPER, 460f, 1590f),
+        )
+        val NIGHT get() = listOf(
+            Spot(Kind.STILL, 750f, 78f, 845f, 180f, Guest.MOON), Spot(Kind.STILL, 15f, 15f, 725f, 300f, Guest.COMET),
+            Spot(Kind.STILL, 715f, 1390f, 800f, 1470f, Guest.CAT), Spot(Kind.STILL, 812f, 1315f, 866f, 1385f, Guest.SMOKE, 838f, 1328f),
+            Spot(Kind.STILL, 590f, 1340f, 665f, 1450f, Guest.OWL, 628f, 1408f), Spot(Kind.STILL, 10f, 1235f, 180f, 1450f, Guest.OWL, 122f, 1375f),
+            Spot(Kind.GROWS, 44f, 1515f, 182f, 1655f), Spot(Kind.GROWS, 728f, 1525f, 852f, 1650f), Spot(Kind.STILL, 200f, 1490f, 690f, 1660f, Guest.FIREFLIES),
+        )
         val FOREST get() = listOf(
             Spot(Kind.MUSHROOM, 86f, 1488f, 206f, 1594f), Spot(Kind.MUSHROOM, 180f, 1546f, 235f, 1600f),
             Spot(Kind.MUSHROOM, 801f, 1506f, 889f, 1594f), Spot(Kind.MUSHROOM, 775f, 1556f, 822f, 1603f),

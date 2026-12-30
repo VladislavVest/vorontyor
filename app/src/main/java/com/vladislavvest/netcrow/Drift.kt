@@ -20,14 +20,16 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Что летает на фоне. Новая тема = картинка bg_*.webp, строка в Look.of, строка здесь и список Spot с местами пасхалок. */
-enum class Air(val spots: List<Spot>, val leaves: IntArray, val lights: Boolean = false, val snow: Boolean = false, val flies: Boolean = false) {
+enum class Air(val spots: List<Spot>, val leaves: IntArray, val lights: Boolean = false, val snow: Boolean = false, val flies: Boolean = false, val sun: Boolean = false, val stars: Boolean = false) {
+    DAY(Spot.DAY, intArrayOf(), flies = true, sun = true),
+    NIGHT(Spot.NIGHT, intArrayOf(), stars = true),
     WINTER(Spot.WINTER, intArrayOf(), snow = true),
     SPRING(Spot.SPRING, intArrayOf(0xE6F9C9CF.toInt(), 0xE6FBE0E0.toInt(), 0xE6F3AEBB.toInt())),
     SUMMER(Spot.SUMMER, intArrayOf(), flies = true),
     FOREST(Spot.FOREST, intArrayOf(0xE6E8A03A.toInt(), 0xE6D8742C.toInt(), 0xE6B9AE3A.toInt(), 0xE6F0C24E.toInt()), lights = true),
 }
 
-/** Позади всего: в зимней теме идёт снег, весной лепестки, летом бабочки, осенью листья и светлячки. Негусто и медленно, чтобы не мешать читать. Грибы, ёлки, цветы и скворечник отзываются на нажатие. */
+/** Позади всего: днём лучи и бабочки, ночью мерцают звёзды и светится окно, в зимней теме идёт снег, весной лепестки, летом бабочки, осенью листья и светлячки. Негусто и медленно, чтобы не мешать читать. Грибы, ёлки, цветы и скворечник отзываются на нажатие. */
 @SuppressLint("ViewConstructor")
 class Drift(context: Context, air: Air, private val back: ImageView) : View(context) {
     private class Bit(r: Random) {
@@ -40,6 +42,13 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
     private val leaves = Random(3).let { r -> List(if (air.leaves.isEmpty()) 0 else 9) { Bit(r) } }
     private val spots = air.spots.onEach { it.start = -100f }
     private val tints = air.leaves
+    private val sun = air.sun
+    private val guests = Guests()
+    private val stars = if (air.stars) STARS else floatArrayOf()
+    private val ray = Path().apply { moveTo(0f, 0f); lineTo(1f, -.11f); lineTo(1f, .11f); close() }
+    private val warm = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f, 0f, 1f, intArrayOf(0x00FFF3C0, 0x00FFF3C0, 0x99FFF0B0.toInt(), 0x00FFE9A0), floatArrayOf(0f, .12f, .2f, 1f), Shader.TileMode.CLAMP)
+    }
     /** Искры с гриба или снег с ёлки: откуда, куда и когда. */
     private class Crumb(val spot: Spot, val x: Float, val y: Float, val dx: Float, val size: Float, val at: Float, val long: Float)
     private val crumbs = ArrayList<Crumb>()
@@ -65,10 +74,16 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
         (back.drawable as? BitmapDrawable)?.bitmap?.let { pic ->
             val s = c.save()
             c.concat(back.imageMatrix)
+            if (sun) rays(c, t)
+            if (stars.isNotEmpty()) night(c, t)
             for (s1 in spots) s1.draw(c, pic, t, p)
             for (k in crumbs) crumb(c, k, t)
             for (s1 in spots) (t - s1.start).let { age ->
-                if (age in 0f..Spot.VISIT) when (s1.guest) { Spot.Guest.BIRD -> bird(c, s1, age); Spot.Guest.BEE -> bee(c, s1, age); null -> {} }
+                if (age in 0f..Spot.VISIT) when (s1.guest) { Spot.Guest.BIRD -> bird(c, s1, age); Spot.Guest.BEE -> bee(c, s1, age); Spot.Guest.COMET -> comet(c, age)
+                    Spot.Guest.MOON -> guests.moon(c, age); Spot.Guest.CAT -> guests.window(c, age); Spot.Guest.SMOKE -> guests.smoke(c, s1, age); Spot.Guest.OWL -> guests.owl(c, s1, age)
+                    Spot.Guest.SUN -> guests.sun(c, age); Spot.Guest.RAIN -> guests.rain(c, s1, age); Spot.Guest.BUTTERFLY -> guests.butterfly(c, s1, age)
+                    Spot.Guest.HEDGEHOG -> guests.hedgehog(c, s1, age); Spot.Guest.HOPPER -> guests.hopper(c, s1, age); Spot.Guest.FIREFLIES, null -> {}
+                }
             }
             c.restoreToCount(s)
         }
@@ -88,14 +103,15 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
         if (!back.imageMatrix.invert(inv)) return false
         val at = floatArrayOf(x, y).also { inv.mapPoints(it) }
         val slack = inv.mapRadius(10 * resources.displayMetrics.density)
-        val s = spots.filter { it.hit(at[0], at[1], slack) }.minByOrNull { abs(it.midX - at[0]) } ?: return false
+        val s = spots.filter { it.hit(at[0], at[1], slack) }.minByOrNull { it.far(at[0], at[1]) } ?: return false
         val t = time()
         // ещё качается: пусть закончит, иначе дёрнется
         if (s.busy(t) || !ValueAnimator.areAnimatorsEnabled()) return true
         s.start = t; tapped = t
+        starX = at[0]; starY = at[1]; way = if (at[0] > 330) -1f else 1f
         crumbs.removeAll { t - it.at !in -1f..it.long }
         val r = Random
-        repeat(if (snow) 26 else if (s.guest == Spot.Guest.BIRD) 0 else 18) {
+        repeat(if (snow) 26 else if (s.still && s.guest != Spot.Guest.FIREFLIES || s.guest == Spot.Guest.BIRD) 0 else 18) {
             val (cx, cy) = s.from(r.nextFloat(), r.nextFloat())
             crumbs += Crumb(s, cx, cy, r.nextFloat() - .5f, r.nextFloat(), t + r.nextFloat() * if (snow) .5f else .25f, if (snow) 1.6f + r.nextFloat() * .6f else 2f + r.nextFloat() * 1.2f)
         }
@@ -125,6 +141,15 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
             c.drawCircle(0f, 0f, 1f, glow)
             c.restoreToCount(s)
         }
+    }
+
+    private companion object {
+        /** Где на ночном фоне нарисованы звёзды и какого они размера. */
+        val STARS = floatArrayOf(
+            274f, 47f, 13f, 154f, 100f, 15f, 112f, 45f, 10f, 54f, 150f, 10f, 90f, 220f, 9f, 502f, 45f, 8f, 571f, 67f, 9f, 606f, 132f, 8f, 331f, 105f, 8f,
+            486f, 100f, 8f, 901f, 297f, 10f, 907f, 110f, 8f, 881f, 57f, 8f, 714f, 24f, 8f, 695f, 85f, 7f, 397f, 88f, 7f, 248f, 149f, 7f, 678f, 184f, 6f,
+            854f, 217f, 7f, 47f, 30f, 7f, 73f, 76f, 6f, 34f, 337f, 6f, 914f, 200f, 6f, 738f, 225f, 6f, 806f, 261f, 6f, 879f, 380f, 6f,
+        )
     }
 
     private fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -181,6 +206,59 @@ class Drift(context: Context, air: Air, private val back: ImageView) : View(cont
         dot(c, 9.5f, -2f, 2.1f, 0xFF2B1D14.toInt())
         c.restoreToCount(n)
     }
+
+    /** Как давно коснулись этого гостя, 0..1..0. */
+    private fun visit(g: Spot.Guest, t: Float) = spots.firstOrNull { it.guest == g }?.let { t - it.start }?.takeIf { it in 0f..Spot.VISIT }?.let { ease(it / .5f) * ease((Spot.VISIT - it) / 1.2f) } ?: 0f
+
+    private fun halo(c: Canvas, x: Float, y: Float, r: Float, alpha: Float) {
+        glow.alpha = (255 * alpha).toInt().coerceIn(0, 255)
+        val n = c.save()
+        c.translate(x, y); c.scale(r, r); c.drawCircle(0f, 0f, 1f, glow)
+        c.restoreToCount(n)
+    }
+
+    /** Лучи медленно поворачиваются вокруг нарисованного солнца. Коснулись солнца: разгораются. */
+    private fun rays(c: Canvas, t: Float) {
+        val more = visit(Spot.Guest.SUN, t)
+        for (k in 0 until 12) {
+            val n = c.save()
+            c.translate(772f, 146f); c.rotate(k * 30f + t * 2)
+            val r = (250 + 40 * sin(t * .5f + k * 2.1f)) * (1 + .5f * more)
+            c.scale(r, r)
+            warm.alpha = ((.42f + .16f * sin(t * .7f + k * 1.7f) + .4f * more) * 255).toInt().coerceIn(0, 255)
+            c.drawPath(ray, warm)
+            c.restoreToCount(n)
+        }
+    }
+
+    /** Нарисованные звёзды мерцают вразнобой, окно домика дышит тёплым светом. */
+    private fun night(c: Canvas, t: Float) {
+        for (i in stars.indices step 3) {
+            val k = i / 3
+            val v = (.5f + .5f * sin(t * (.9f + .13f * (k % 7)) + k * 2.4f)).let { it * it }
+            val x = stars[i]; val y = stars[i + 1]; val r = stars[i + 2]
+            halo(c, x, y, r * (1.2f + .8f * v), .1f + .6f * v)
+            p.color = 0xFFFFF4CF.toInt(); p.alpha = (210 * v).toInt()
+            c.drawOval(x - r * .8f, y - .9f, x + r * .8f, y + .9f, p); c.drawOval(x - .9f, y - r * .8f, x + .9f, y + r * .8f, p)
+            p.alpha = 255
+        }
+        halo(c, 756f, 1428f, 95f, .2f + .1f * sin(t * .8f) + .03f * sin(t * 3.1f))
+    }
+
+    /** Коснулись звёзд: одна падает оттуда, где коснулись. */
+    private fun comet(c: Canvas, age: Float) {
+        val u = age / 1.3f
+        if (u !in 0f..1f) return
+        val show = minOf(1f, u / .12f, (1 - u) / .4f)
+        for (k in 0 until 26) {
+            val v = u - k * .009f
+            if (v < 0) break
+            halo(c, starX + 420 * way * v, starY + 210 * v, 15f * (1 - k / 30f), show * (1 - k / 26f) * if (k == 0) 1f else .45f)
+        }
+    }
+    private var starX = 0f
+    private var starY = 0f
+    private var way = 1f
 
     /** Порхает не спеша по краям и внизу, крылья складываются и раскрываются. */
     private fun butterfly(c: Canvas, b: Bit, t: Float, d: Float) {

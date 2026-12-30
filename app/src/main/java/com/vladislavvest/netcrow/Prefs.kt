@@ -27,6 +27,10 @@ class Prefs(val p: SharedPreferences) {
     var theme: Theme
         get() = Theme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: Theme.AUTO
         set(v) = p.edit().putString("theme", v.name).apply()
+    /** Простой фон вместо рисованного. */
+    var plain: Boolean
+        get() = p.getBoolean("plain", false)
+        set(v) = p.edit().putBoolean("plain", v).apply()
     var setupDone: Boolean
         get() = p.getBoolean("setup_done", false)
         set(v) = p.edit().putBoolean("setup_done", v).apply()

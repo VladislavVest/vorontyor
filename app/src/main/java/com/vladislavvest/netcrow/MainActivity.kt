@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 /** Одна фраза и одна большая кнопка. Окно только показывает то, что решил Engine. */
 class MainActivity : Activity() {
     private lateinit var look: Look
-    private lateinit var shownTheme: Theme
+    private lateinit var shownTheme: Pair<Theme, Boolean>
     private lateinit var stage: FrameLayout
     private lateinit var crow: CrowView
     private lateinit var bubble: TextView
@@ -94,7 +94,7 @@ class MainActivity : Activity() {
         super.onResume()
         Engine.awaySince = 0
         Notes.clear(this)
-        if (Engine.prefs.theme != shownTheme) build()
+        if (Engine.prefs.let { it.theme to it.plain } != shownTheme) build()
         shown = null
         val back = updating || Update.wanted && Update.fresh != null
         Update.wanted = false
@@ -150,8 +150,8 @@ class MainActivity : Activity() {
     // ---------- вид ----------
 
     private fun build() {
-        shownTheme = Engine.prefs.theme
-        look = Look.of(this, shownTheme)
+        shownTheme = Engine.prefs.let { it.theme to it.plain }
+        look = Look.of(this, shownTheme.first)
         shown = null
         demo = null
         crow = CrowView(this).apply {

@@ -31,13 +31,19 @@ class Look(val dark: Boolean, val back: Int, val picture: Int, val ink: Int, val
     val main = 0xFFB84E08.toInt()
 
     companion object {
-        fun of(c: Context, t: Theme): Look = when (t) {
-            Theme.AUTO -> of(
+        /** «Без картинки»: простой фон, светлый или тёмный, смотря какая тема. */
+        fun of(c: Context, t: Theme): Look = paint(c, t).let { if (it.picture != 0 && Prefs(c).plain) (if (it.dark) DARK else LIGHT) else it }
+
+        private val LIGHT = Look(false, 0xFFF1E4CC.toInt(), 0, 0xFF33261B.toInt(), 0xFFFBF3E3.toInt(), 0xFFDFCDAB.toInt(), 0)
+        private val DARK = Look(true, 0xFF231C17.toInt(), 0, 0xFFF3E4CC.toInt(), 0xFF33291F.toInt(), 0xFF4A3B2D.toInt(), 0xFF8A5A2B.toInt())
+
+        private fun paint(c: Context, t: Theme): Look = when (t) {
+            Theme.AUTO -> paint(
                 c,
                 if (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) Theme.NIGHT else Theme.DAY,
             )
-            Theme.DAY -> Look(false, 0xFFF1E4CC.toInt(), 0, 0xFF33261B.toInt(), 0xFFFBF3E3.toInt(), 0xFFDFCDAB.toInt(), 0)
-            Theme.NIGHT -> Look(true, 0xFF231C17.toInt(), 0, 0xFFF3E4CC.toInt(), 0xFF33291F.toInt(), 0xFF4A3B2D.toInt(), 0xFF8A5A2B.toInt())
+            Theme.DAY -> Look(false, 0xFF93C5EE.toInt(), R.drawable.bg_day, 0xFF33261B.toInt(), 0xE6FFF6E6.toInt(), 0xF5F0D9B0.toInt(), 0, Air.DAY)
+            Theme.NIGHT -> Look(true, 0xFF050D1E.toInt(), R.drawable.bg_night, 0xFFF6EAD2.toInt(), 0xD9142038.toInt(), 0xF22B3C5E.toInt(), 0xFF6F8CC4.toInt(), Air.NIGHT)
             Theme.WINTER -> Look(false, 0xFFE9B79A.toInt(), R.drawable.bg_winter, 0xFF33261B.toInt(), 0xE6FFF4E6.toInt(), 0xF2EBCFAF.toInt(), 0, Air.WINTER)
             Theme.SPRING -> Look(false, 0xFFDDB9A6.toInt(), R.drawable.bg_spring, 0xFF33261B.toInt(), 0xEBFFF6E6.toInt(), 0xF5F0D5AE.toInt(), 0, Air.SPRING)
             Theme.SUMMER -> Look(false, 0xFFE0AC97.toInt(), R.drawable.bg_summer, 0xFF33261B.toInt(), 0xEBFFF6E6.toInt(), 0xF5F0D5AE.toInt(), 0, Air.SUMMER)
