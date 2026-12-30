@@ -69,6 +69,7 @@ class MainActivity : Activity() {
             // пока идут к коробочке, экран не гаснет, но и всю ночь не горит
             if (Engine.screen is Stage.Asking && Engine.now() - turnedAt > 10 * 60_000) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // сеть на главном экране сменилась, значит, и слова должны смениться
+            if (ticks % 20 == 0) Update.check(this@MainActivity) // сама решает, не рано ли
             if (ticks++ % 2 == 0) when (val s = Engine.screen) { is Stage.Home -> watch(); is Stage.Done -> guard(s); else -> {} }
             ui.postDelayed(this, 500)
         }
@@ -97,12 +98,13 @@ class MainActivity : Activity() {
         Notes.clear(this)
         if (Engine.prefs.theme != shownTheme) build()
         shown = null
-        val back = updating
+        val back = updating || Update.wanted && Update.fresh != null
+        Update.wanted = false
         Engine.dropStale()
         // итог давно прочитан, а мы на запасном: пора спросить про свой вайфай
         if ((Engine.screen as? Stage.Done)?.o?.ok == true && Engine.askMain()) Engine.home()
         Engine.onChange = ::draw
-        Update.onChange = { if (updating) updatePage() else if (Engine.screen is Stage.Home && !aside) { shown = null; draw() } }
+        Update.onChange = { if (updating) updatePage() else if ((Engine.screen is Stage.Home || Engine.screen is Stage.Done) && !aside) { shown = null; draw() } }
         Reader.onChange = { say.sayState(); if (!Reader.reading) aloud() }
         Update.check(this)
         Engine.askSystem = {
@@ -110,7 +112,7 @@ class MainActivity : Activity() {
             startActivityForResult(it, ASK_VPN)
         }
         draw()
-        if (back && Engine.screen is Stage.Home) updatePage()
+        if (back && (Engine.screen is Stage.Home || Engine.screen is Stage.Done)) updatePage()
         tick.run()
         // ответ из окна Android приходит раньше onResume; если его всё ещё нет, он потерялся
         if (Engine.consentPending) ui.postDelayed({ if (Engine.consentPending) Engine.consentAnswer(false) }, 1500)
@@ -351,11 +353,12 @@ class MainActivity : Activity() {
         val s = phone.look()
         if (s != lastSeen) { if (s.wifiConnected != lastSeen?.wifiConnected || s.vpn != lastSeen?.vpn) wifiNet = null; lastSeen = s; askAt = 0 }
         if (!aside && (hello(s, wifiNet) != greeting || Engine.askMain() != offered)) { shown = null; draw() }
-        if (asking || !s.wifiConnected || s.vpn || Engine.now() < askAt) return
+        if (asking || !(if (s.vpn) s.anyNetwork else s.wifiConnected) || Engine.now() < askAt) return
         asking = true
         thread(name = "wifi") {
-            val ok = phone.wifiAlive()
-            runOnUiThread { asking = false; askAt = Engine.now() + 8_000; if (ok != null) wifiNet = ok }
+            // под VPN мимо него не пускают, поэтому смотрим, открываются ли сайты через него
+            val ok = if (s.vpn) phone.sites().link == Link.FULL else phone.wifiAlive()
+            runOnUiThread { asking = false; askAt = Engine.now() + if (s.vpn) 20_000 else 8_000; if (ok != null) wifiNet = ok }
         }
     }
 
@@ -379,29 +382,32 @@ class MainActivity : Activity() {
             say("Проверить, заработал ли твой вайфай?", "Я подключал тебя к запасному. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, я сам верну запасной.")
             add("Да, проверить", true) { Engine.main(false) }
             add("Не сейчас", false) { Engine.notNow(); shown = null; draw() }
-            return
+            return always()
         }
         val soon = Engine.payment.soon()
         if (soon != null) {
             say(h.title, "${h.body}\n\n$soon платить за домашний интернет.")
             add("Починить", true) { Engine.repair(h.wifi) }
             add("Уже оплатили", false) { Engine.payment.paid(); PayReminder.schedule(this); shown = null; draw() }
-            return
+            return always()
         }
         say(h.title, h.body + if (h.fine) "" else "\n\nНичего не сломаешь, и это бесплатно.")
         if (h.fine) {
             add("Открыть Яндекс", true) { yandex() }
             add(ONE, false) { Engine.one() }
-            add(SLOW, false) { Engine.slow() }
             // одна кнопка починки, а не две похожие
             if (Engine.prefs.askMain > 0) add(OWN, false) { Engine.main(true) } else add("Починить", false) { Engine.repair() }
-            if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
-            return
+            return always()
         }
         if (h.wifi) add("Починить вайфай", true) { Engine.repair(wifi = true) }
         add(if (h.wifi) "Проверить интернет" else "Починить", !h.wifi) { Engine.repair() }
-        if (h.wifi) add(SLOW, false) { Engine.slow() }
-        if (h.wifi && Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
+        always()
+    }
+
+    /** Эти кнопки есть на главном экране при любой сети: пропавшую кнопку ищут и не находят. */
+    private fun always() {
+        add(SLOW, false) { Engine.slow() }
+        if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
     }
 
     private fun done(o: Outcome) {
@@ -420,6 +426,7 @@ class MainActivity : Activity() {
             if (o.one && !o.tell) add(SLOW, false) { Engine.slow() }
             if (o.wifi) add("Починить вайфай", false) { Engine.repair(wifi = true) }
             if (o.tell) add(callName(), false) { writeTo(o.sms) }
+            if (Update.offer(p)) add("Обновить ворона", false) { updatePage() }
         }
         if (o.isp && p.ispPhone.isNotEmpty()) add("Позвонить провайдеру", !o.ok) { callTo("Звоним провайдеру", p.ispPhone, o.say) }
         if (o.helper && o.sms.isNotEmpty()) {
@@ -491,7 +498,7 @@ class MainActivity : Activity() {
         say(
             if (BuildConfig.TEST_BUILD) "Вышел ${f.version}" else "Вышла версия ${f.version}", (if (f.news.isEmpty() || Update.failed) "" else "Что нового:\n${f.news}\n\n") +
                 (if (Engine.phone!!.look().wifiConnected) "" else "Сейчас интернет мобильный, а скачать надо ${if (f.mb > 0) count(f.mb.toLong(), "мегабайт", "мегабайта", "мегабайт") else "новую версию"}. По вайфаю это бесплатно.\n\n") +
-                (if (Update.failed) "В прошлый раз не вышло, попробуем снова.\n\n" else "Настройки и записи останутся на месте.\n\n") +
+                (if (Update.failed) "Скачать не вышло. Включён VPN? Выключи его, и попробуем снова.\n\n" else "Настройки и записи останутся на месте.\n\n") +
                 if (can) "1. Один раз коротко коснись большой кнопки ниже. Подожди, пока я скачаю.\n2. Телефон спросит, обновить ли приложение. Один раз коротко коснись слова «Обновить» или «Установить»."
                 else "1. Один раз коротко коснись большой кнопки ниже. Откроются настройки.\n2. Там серый ползунок. Один раз коротко коснись его, он станет цветным. Так телефон разрешит мне обновляться.\n3. Потом вернись ко мне.",
         )

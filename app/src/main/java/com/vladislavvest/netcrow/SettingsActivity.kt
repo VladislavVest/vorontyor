@@ -122,17 +122,21 @@ class SettingsActivity : Activity() {
 
         col.addView(button(look, "Готово", true) { finish() }, full(16))
         if (Update.on) col.addView(card("Обновления").apply {
-            val word = label(look, 18f).apply { gravity = Gravity.START; text = "Ворон сам смотрит, нет ли новой версии, и предлагает её на главном экране." }
+            val word = label(look, 18f).apply { gravity = Gravity.START; text = "Ворон сам смотрит, нет ли новой версии, и предлагает её на главном экране." + if (Update.last.isEmpty()) "" else "\n\nПоследний раз искал ${Update.last}" }
             addView(word, full(6))
+            val get = button(look, "Обновить", true) { p.updateLater = 0; Update.wanted = true; startActivity(Intent(this@SettingsActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+            get.visibility = if (Update.fresh == null) android.view.View.GONE else android.view.View.VISIBLE
+            addView(get, full(8))
             addView(button(look, "Проверить обновления", false) {
                 word.text = "Смотрю…"
                 Update.check(this@SettingsActivity, now = true) {
                     p.updateLater = 0
                     word.text = when (it) {
-                        true -> "Есть версия ${Update.fresh?.version}. Вернись на главный экран и коснись «Обновить ворона»."
+                        true -> "Вышла новая версия: ${Update.fresh?.version}."
                         false -> "Стоит самая новая версия."
-                        null -> "Не вышло спросить. Проверь интернет и попробуй ещё раз."
+                        null -> "Не вышло. ${Update.last.substringAfter(": ")}"
                     }
+                    get.visibility = if (it == true) android.view.View.VISIBLE else android.view.View.GONE
                 }
             }, full(8))
         }, full(12))

@@ -18,6 +18,11 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Обновления из выпусков GitHub. Обычная версия видит только обычные выпуски, тестовая только сборки test-N: это два разных приложения. */
@@ -40,6 +45,11 @@ object Update {
     /** Тесты в сеть не ходят. */
     internal var quiet = false
     private var checkedAt = 0L
+    /** Из настроек попросили сразу открыть экран обновления. */
+    var wanted = false
+    /** Когда искали в последний раз и что вышло, для настроек. */
+    var last = ""
+        private set
     private val ui = Handler(Looper.getMainLooper())
 
     /** Ответ GitHub releases/latest. null = новее ничего нет или APK ещё не приложен. */
@@ -84,31 +94,99 @@ object Update {
     /** Предложить на главном экране: версия найдена и «Потом» не нажимали сегодня. */
     fun offer(p: Prefs) = on && fresh != null && System.currentTimeMillis() > p.updateLater
 
-    /** Тихо, не чаще раза в 6 часов. answer: true нашли, false новее нет, null не вышло спросить. */
+    /** Тестовым сборкам ждать 6 часов незачем. После неудачи пробуем снова через минуту. */
+    private val pause get() = if (failedLook) 60_000L else if (BuildConfig.TEST_BUILD) 10 * 60_000L else 6 * 3_600_000L
+    private var failedLook = false
+    private var looking = false
+    private val answers = ArrayList<(Boolean?) -> Unit>()
+    /** Сколько всего ждём ответа. Больше нельзя: «Смотрю…» должно всегда чем-то кончиться. */
+    internal var limit = 15_000L
+
+    /** Тихо, с паузой между проверками. answer: true нашли, false новее нет, null не вышло спросить. Ответ будет всегда и не позже limit. */
     fun check(c: Context, now: Boolean = false, answer: (Boolean?) -> Unit = {}) {
-        if (!on || quiet || !now && checkedAt > 0 && Engine.now() - checkedAt < 6 * 3_600_000) return
+        if (!on || quiet || !now && checkedAt > 0 && Engine.now() - checkedAt < pause) return
+        answers += answer
+        if (looking) return
+        looking = true
         if (checkedAt == 0L && loading < 0) file(c).delete() // остался от прошлого обновления
         checkedAt = Engine.now()
         val mine = c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty()
         thread(name = "update") {
-            val r = try {
-                val h = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases" + if (BuildConfig.TEST_BUILD) "?per_page=20" else "/latest")
-                if (h.responseCode == 404) Result.success(null) else Result.success(
-                    h.inputStream.use { it.reader().readText() }.let { if (BuildConfig.TEST_BUILD) parseTests(it, BuildConfig.VERSION_CODE) else parse(it, mine) },
-                )
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
+            val r = race(listOf({ api(mine) }, { site(mine) }), limit)
             ui.post {
-                if (r.isSuccess) fresh = r.getOrNull() else checkedAt = 0
-                answer(if (r.isFailure) null else fresh != null)
+                looking = false
+                val e = r.exceptionOrNull()
+                failedLook = e != null
+                last = SimpleDateFormat("dd.MM в HH:mm", Locale.ROOT).format(Date()) + ": " + when {
+                    e is Refused -> "GitHub ответил отказом, попробуй попозже."
+                    e != null -> "GitHub не ответил." + if (Engine.phone!!.look().vpn) " Возможно, мешает VPN: выключи его и попробуй ещё раз." else " Проверь интернет и попробуй ещё раз."
+                    r.getOrNull() != null -> "есть ${r.getOrNull()!!.version}."
+                    else -> "новее ничего нет."
+                }
+                Engine.note("Поиск обновления: $last" + if (e == null) "" else " (${e.javaClass.simpleName})")
+                if (r.isSuccess) fresh = r.getOrNull()
+                val all = answers.toList(); answers.clear()
+                all.forEach { it(if (r.isFailure) null else fresh != null) }
                 onChange?.invoke()
             }
         }
     }
 
+    /**
+     * Спрашиваем всех сразу, каждого до двух раз, и берём первый ответ. Свои таймауты соединения тут не спасают:
+     * они считаются на каждый адрес и на каждую порцию отдельно, и через полумёртвый VPN это тянулось минутами.
+     */
+    internal fun race(ways: List<() -> Fresh?>, ms: Long): Result<Fresh?> {
+        val got = LinkedBlockingQueue<Result<Fresh?>>()
+        val end = System.nanoTime() + ms * 1_000_000
+        for (w in ways) thread(isDaemon = true, name = "update-way") {
+            var r = runCatching(w)
+            if (r.isFailure && r.exceptionOrNull() !is Refused && System.nanoTime() + 2_000_000_000 < end) { Thread.sleep(1_000); r = runCatching(w) }
+            got += r
+        }
+        var bad: Result<Fresh?> = Result.failure(java.net.SocketTimeoutException())
+        repeat(ways.size) {
+            val r = got.poll((end - System.nanoTime()) / 1_000_000, TimeUnit.MILLISECONDS) ?: return bad
+            if (r.isSuccess) return r
+            bad = r
+        }
+        return bad
+    }
+
+    private fun api(mine: String): Fresh? {
+        val h = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases" + if (BuildConfig.TEST_BUILD) "?per_page=10" else "/latest")
+        if (h.responseCode == 404) return null // выпусков ещё не было
+        return text(h).let { if (BuildConfig.TEST_BUILD) parseTests(it, BuildConfig.VERSION_CODE) else parse(it, mine) }
+    }
+
+    /** Запасной путь без api.github.com: у него ограничение на адрес, а у VPN один адрес на всех. */
+    private fun site(mine: String): Fresh? {
+        val f = parseFeed(text(open("https://github.com/${BuildConfig.UPDATE_REPO}/releases.atom")), mine, if (BuildConfig.TEST_BUILD) BuildConfig.VERSION_CODE else null) ?: return null
+        // выпуск бывает раньше, чем к нему приложили файл
+        val h = open(f.apk).apply { requestMethod = "HEAD"; instanceFollowRedirects = false }
+        return try { when (h.responseCode) { 200, 302 -> f; 404 -> null; else -> throw Refused() } } finally { h.disconnect() }
+    }
+
+    /** Лента выпусков. test = номер моей тестовой сборки, null = обычная версия, ей тестовые не показываем. */
+    internal fun parseFeed(xml: String, mine: String, test: Int?): Fresh? {
+        val tags = Regex("/releases/tag/([A-Za-z0-9._-]{1,30})\"").findAll(xml).map { it.groupValues[1] }.toList()
+        val base = "https://github.com/${BuildConfig.UPDATE_REPO}/releases/download"
+        if (test != null) return tags.mapNotNull { Regex("test-(\\d{1,6})").matchEntire(it)?.groupValues?.get(1)?.toInt() }.filter { it > test }.maxOrNull()
+            ?.let { Fresh("тест $it", "$base/test-$it/vorontyor-test-$it.apk") }
+        return tags.map { it to it.trimStart('v', 'V', '.') }.filter { newer(it.second, mine.substringBefore(' ')) }
+            .maxWithOrNull { a, b -> if (newer(a.second, b.second)) 1 else if (newer(b.second, a.second)) -1 else 0 }
+            ?.let { (tag, v) -> Fresh(v, "$base/$tag/Vorontyor-$v.apk") }
+    }
+
+    private fun text(h: HttpURLConnection): String {
+        if (h.responseCode != 200) throw Refused()
+        return h.inputStream.use { it.reader().readText() }
+    }
+
+    private class Refused : Exception()
+
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 15_000; readTimeout = 30_000
+        connectTimeout = 6_000; readTimeout = 10_000
         setRequestProperty("User-Agent", "Vorontyor-Android")
     }
 

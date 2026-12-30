@@ -218,7 +218,7 @@ class ScreensTest {
     /** Гриб и ёлка отзываются, а кнопка и подложка поверх них нет. */
     @Test fun mushroomAndFirReact() {
         for ((t, y) in listOf(Theme.FOREST to 695, Theme.WINTER to 640, Theme.SPRING to 121, Theme.SUMMER to 680)) {
-            Engine.prefs.theme = t; Engine.show(Stage.Home(Engine.now())); launch()
+            Engine.prefs.theme = t; Engine.show(Stage.Done(Outcome(true, "Готово", "Да.", still = true, helper = false), Engine.now())); launch()
             val d = views(c.get().window.decorView).filterIsInstance<Drift>().first()
             fun touch(px: Int, py: Int) {
                 val at = android.os.SystemClock.uptimeMillis()
@@ -474,7 +474,7 @@ class ScreensTest {
     @Test fun readsAloud() {
         Reader.ready = true
         launch(); assertTrue(has("Ничего не сломаешь")); press("Прочитать вслух")
-        assertTrue(Reader.last, Reader.last.startsWith("Вайфай выключен. ") && Reader.last.endsWith("Починить."))
+        assertTrue(Reader.last, Reader.last.startsWith("Вайфай выключен. ") && Reader.last.endsWith("Починить, Интернет тормозит."))
         assertTrue(Reader.reading); assertTrue(has("Хватит читать")); Sounds.last = null
         views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick(); assertNull(Sounds.last)
         Engine.show(Stage.Asking(QUESTIONS[Ask.VPN]!!, Engine.now())); idle(); assertTrue(!Reader.reading && has("Прочитать вслух")); shot("97_say")
@@ -547,7 +547,7 @@ class ScreensTest {
         launch(); Sounds.last = null
         views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick()
         assertEquals(Snd.CROW, Sounds.last?.first)
-        assertEquals("и говорит фразу", 1, views(c.get().window.decorView).filterIsInstance<TextView>().count { it.isShown && it.text.toString() !in listOf("Вайфай выключен", "Починить", "Подсказки", "Шаг назад") && !it.text.startsWith("Один раз") })
+        assertEquals("и говорит фразу", 1, views(c.get().window.decorView).filterIsInstance<TextView>().count { it.isShown && it.text.toString() !in listOf("Вайфай выключен", "Починить", "Интернет тормозит", "Подсказки", "Шаг назад") && !it.text.startsWith("Один раз") })
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
     }
 
@@ -560,7 +560,31 @@ class ScreensTest {
         val list = """[{"tag_name":"v9.0.0","assets":[{"browser_download_url":"$u/v9.0.0/a.apk"}]},{"tag_name":"test-18","assets":[]},
             {"tag_name":"test-9","assets":[{"browser_download_url":"$u/test-9/a.apk"}]},{"tag_name":"test-17","body":"Тест\r\n## 🆕 Что нового\r\n- 🐦 **Раз** и два\r\n- Три.\r\n- Четыре\r\n## Как поставить\r\n- Пять","assets":[{"browser_download_url":"$u/test-17/a.apk","size":6400000}]}]"""
         assertEquals(Update.Fresh("тест 17", "$u/test-17/a.apk", "Раз и два.\nТри.", 7), Update.parseTests(list, 16)); assertNull(Update.parseTests(list, 17))
+        // запасной путь: лента выпусков без api.github.com
+        val feed = listOf("test-9", "test-20", "test-19", "v0.2.0", "v0.10.0", "v0.1.0").joinToString("") { """<entry><link rel="alternate" type="text/html" href="https://github.com/VladislavVest/vorontyor/releases/tag/$it"/></entry>""" }
+        assertEquals(Update.Fresh("тест 20", "$u/test-20/vorontyor-test-20.apk"), Update.parseFeed(feed, "0.1.0 (тест 19)", 19)); assertNull(Update.parseFeed(feed, "", 20))
+        assertEquals("обычная тестовых не видит", Update.Fresh("0.10.0", "$u/v0.10.0/Vorontyor-0.10.0.apk"), Update.parseFeed(feed, "0.1.0", null)); assertNull(Update.parseFeed(feed, "0.10.0", null))
+        // один источник висит, другой отвечает; висят все, и всё равно вовремя говорим, что не вышло
+        val f = Update.Fresh("тест 20", "x"); val hang = { Thread.sleep(60_000); null }
+        val t0 = System.nanoTime(); assertEquals(f, Update.race(listOf(hang, { f }), 5_000).getOrThrow()); assertTrue(Update.race(listOf(hang, hang), 700).isFailure)
+        var n = 0; assertEquals("со второго раза", f, Update.race(listOf({ if (n++ == 0) throw java.io.IOException() else f }), 5_000).getOrThrow())
+        assertTrue(System.nanoTime() - t0 < 4_000_000_000)
         assertNull("выпуск есть, а APK ещё собирается", Update.parse("""{"tag_name":"v0.2.0","assets":[]}""", "0.1.0"))
+    }
+
+    /** С VPN обе кнопки пропадали: теперь они на главном экране при любой сети. */
+    @Test fun buttonsAreAlwaysThere() {
+        Update.fresh = Update.Fresh("9.9.9", "https://github.com/x")
+        val wifi = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true)
+        for ((i, s) in listOf(Seen(), wifi, wifi.copy(vpnId = "7"), wifi.copy(wifiChecked = false), Seen(airplane = true), Seen(sim = true, mobileConnected = true, mobileChecked = true)).withIndex()) {
+            seen = s; net = { Link.NONE }; launch(); assertTrue("$i: ${texts()}", has("Интернет тормозит") && has("Обновить ворона")); shot("93_$i"); c.pause()
+        }
+        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("Он идёт через VPN"); assertTrue(has("Открыть Яндекс") && has("Обновить ворона")); shot("93_vpn"); c.pause()
+        // итог прошлой починки висит вместо главного экрана: и там кнопка появляется сразу, как только нашли
+        Update.fresh = null; Engine.show(Stage.Done(Outcome(true, "Интернет работает!", "Да."), Engine.now())); launch(); assertTrue(!has("Обновить ворона")); Update.fresh = Update.Fresh("9.9.9", "https://github.com/x"); Update.onChange!!(); idle(); press("Обновить ворона"); assertTrue(has("Вышла версия 9.9.9")); press("Потом"); assertTrue(has("Интернет работает!")); Engine.prefs.updateLater = 0; c.pause()
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle()
+        views(s.get().window.decorView).filterIsInstance<Button>().first { it.text == "Обновить" && it.isShown }.performClick(); launch(); assertTrue(has("Вышла версия 9.9.9"))
+        Update.fresh = null
     }
 
     @Test fun updateIsOfferedAndExplained() {

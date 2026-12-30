@@ -35,16 +35,17 @@ data class Seen(
 /** LIMITED: российские сайты открываются, а остальные нет. */
 enum class Link { FULL, LIMITED, NONE }
 
-/** Что сказать сразу, как открыли приложение. net = проверка сайтов через вайфай, null = ещё не знаем. */
+/** Что сказать сразу, как открыли приложение. net = проверка сайтов через вайфай или через VPN, null = ещё не знаем. */
 data class Hello(val title: String, val body: String, val wifi: Boolean = false, val fine: Boolean = false)
 
 private const val GO = "Один раз коротко коснись большой кнопки"
 
 fun hello(s: Seen, net: Boolean?): Hello {
-    val dead = s.wifiConnected && net == false
+    val dead = s.wifiConnected && !s.vpn && net == false
     val mobile = s.mobileChecked && (dead || !s.wifiConnected)
     val words = s.copy(wifiChecked = !dead && s.wifiChecked).wifiWords
     return when {
+        s.vpn && s.anyNetwork && net == true -> Hello("Интернет есть", "Он идёт через VPN, сайты открываются.", fine = true)
         s.vpn -> Hello("Нет интернета?", (if (mobile) "Сейчас интернет мобильный. $words " else "") + "$GO, и я всё проверю.")
         mobile -> Hello("Сейчас интернет мобильный", "$words Если ты дома, могу его починить. $GO.", wifi = true)
         s.airplane -> Hello("Включён режим полёта", "$GO, и я подскажу, что делать.")
