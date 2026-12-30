@@ -377,22 +377,53 @@ class ScreensTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); assertTrue(Reader.last, Reader.last.contains("Что не открывается")); shot("97_kind")
     }
 
-    @Test fun prepare() {
+    /** Первый запуск: приветствие, все шаги по порядку, честный итог, и больше само не выскакивает. */
+    @Test fun firstRun() {
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(false)
+        Engine.prefs.setupDone = false
+        launch(); assertEquals(PrepareActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
         seen = Seen(wifiOn = true, wifiConnected = true)
         val a = Robolectric.buildActivity(PrepareActivity::class.java).setup()
         fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text == t }.performClick(); idle() }
-        idle(); shot("95_prepare", a.get()); tap("Проверить вайфай")
+        fun type(vararg x: String) = views(a.get().window.decorView).filterIsInstance<EditText>().let { e -> x.forEachIndexed { i, v -> e[i].setText(v) } }
+        fun title(t: String) = assertTrue("$t: ${texts(a.get())}", texts(a.get()).contains(t))
+        idle(); title("Кто меня настраивает?"); shot("95_hello", a.get()); tap("Ставлю маме или папе"); assertTrue(Engine.prefs.setupDone)
+        title("Вайфай"); shot("95_wifi", a.get()); tap("Проверить вайфай")
         val end = System.currentTimeMillis() + 8_000
-        while (texts(a.get()).none { it.contains("Ответ: можно") } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(30); idle() }
-        assertTrue(seen.wifiOn); tap("Дальше")
-        val edits = views(a.get().window.decorView).filterIsInstance<EditText>(); edits[0].setText("Dom"); edits[1].setText("Pass12345"); shot("95_pass", a.get(), whole = true); tap("Запомнить")
-        until(a.get(), "Ответ: запомнил"); assertEquals("Dom", Engine.prefs.wifiName); Engine.note("сеть Dom, Pass12345"); assertTrue("Pass12345" !in Engine.report())
-        tap("Дальше"); views(a.get().window.decorView).filterIsInstance<EditText>().let { it[0].setText("Dva"); it[1].setText("Word12345") }; shot("95_spare", a.get(), whole = true); tap("Запомнить")
-        until(a.get(), "Ответ: запомнил"); assertEquals("Dva", Engine.prefs.spareName); Engine.note("сеть Dva, Word12345"); assertTrue(Engine.report().let { "Word12345" !in it && "Dva" !in it })
-        tap("Дальше"); tap("Дать разрешение"); tap("Дальше")
-        assertTrue(texts(a.get()).any { it.startsWith("Уведомления") }); tap("Пропустить"); Reader.ready = true; tap("Проверить голос"); tap("Дальше"); shot("95_icon", a.get()); tap("Готово, поставил"); tap("Дальше")
-        assertTrue(texts(a.get()).contains("Обновления")); tap("Пропустить")
-        assertTrue(texts(a.get()).contains("Телефон готов")); assertTrue(Engine.prefs.prepared); shot("96_ready", a.get())
+        while (texts(a.get()).none { it.startsWith("Готово: ") } && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); Thread.sleep(30); idle() }
+        assertTrue(seen.wifiOn); shot("95_wifi_ok", a.get()); tap("Дальше")
+        title("VPN"); tap("Дать разрешение"); title("Готово: VPN я выключаю сам"); tap("Дальше")
+        title("Уведомления"); tap("Разрешить уведомления"); tap("Дальше")
+        title("Обновления"); tap("Пропустить")
+        title("Пароль от вайфая"); type("Dom", "123"); tap("Запомнить"); assertTrue(texts(a.get()).any { it.startsWith("Пока нет: пароль короче") })
+        type("Dom", "Pass12345"); shot("95_pass", a.get(), whole = true); tap("Запомнить")
+        until(a.get(), "Готово: запомнил"); assertEquals("Dom", Engine.prefs.wifiName); Engine.note("сеть Dom, Pass12345"); assertTrue("Pass12345" !in Engine.report()); tap("Дальше")
+        title("Запасной вайфай"); type("Dva", "Word12345"); shot("95_spare", a.get(), whole = true); tap("Запомнить")
+        until(a.get(), "Готово: запомнил"); assertEquals("Dva", Engine.prefs.spareName); Engine.note("сеть Dva, Word12345"); assertTrue(Engine.report().let { "Word12345" !in it && "Dva" !in it }); tap("Дальше")
+        title("Кого звать на помощь"); type("Ира", ""); tap("Запомнить"); assertTrue(texts(a.get()).any { it.startsWith("Пока нет: впиши телефон") }); type("Ира", "+70000000000"); shot("95_friend", a.get(), whole = true); tap("Запомнить"); tap("Дальше")
+        title("Домашний интернет"); type("88000000000", "45"); tap("Запомнить"); assertTrue(texts(a.get()).any { it.contains("от 1 до 31") }); type("88000000000", "5", "12345"); tap("Запомнить"); shot("95_home", a.get(), whole = true); assertEquals(5, Engine.payment.day); tap("Дальше")
+        title("Чтение вслух"); Reader.ready = true; tap("Проверить голос"); tap("Дальше")
+        title("Ворон на первом экране"); shot("95_icon", a.get()); tap("Пропустить")
+        title("Готово! Отдавай телефон"); title("Вайфай: готово"); title("Обновления: пропущено"); title("Ворон на первом экране: пропущено"); shot("96_ready", a.get(), whole = true)
+        tap("К ворону"); assertTrue(a.get().isFinishing)
+        val st = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle(); assertTrue(texts(st.get()).contains("Осталось 2 шага. Чинить я буду и без них, но с ними смогу больше.")); shot("96_settings", st.get(), whole = true)
+        // настройку прошли заново: старые поля не затирают новое
+        views(st.get().window.decorView).filterIsInstance<Button>().first { it.text == "Пройти настройку заново" }.performClick(); st.pause(); Engine.prefs.helperPhone = "+71111111111"; st.resume(); st.pause()
+        assertEquals("+71111111111", Engine.prefs.helperPhone)
+        while (shadowOf(ctx).nextStartedActivity != null) Unit
+        launch(); assertNull("само больше не выскакивает", shadowOf(c.get()).nextStartedActivity)
+    }
+
+    @Test fun setupForMyselfOrLater() {
+        Engine.prefs.setupDone = false
+        fun open() = Robolectric.buildActivity(PrepareActivity::class.java).setup().also { idle() }
+        fun tap(a: Activity, t: String) { views(a.window.decorView).filterIsInstance<Button>().first { it.text == t }.performClick(); idle() }
+        val l = open().get(); tap(l, "Потом"); assertTrue(l.isFinishing && Engine.prefs.setupDone); launch(); assertNull(shadowOf(c.get()).nextStartedActivity)
+        val a = open().get(); tap(a, "Себе")
+        while (texts(a).none { it == "Готово!" }) { assertTrue(texts(a).none { it.contains("мам", true) || it.contains("помощник", true) }); tap(a, "Пропустить") }
+        shot("96_self", a, whole = true); assertTrue(texts(a).none { it.contains("Отдавай") || it.startsWith("Чтение вслух") })
+        c.pause().resume(); idle(); ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        views(c.get().window.decorView).first { it.contentDescription == "Настройки" }.performClick(); assertEquals("себе: без дверки", SettingsActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
     }
 
     /** Перезагрузили телефон по просьбе ворона: он продолжает, а не говорит «Меня прервали». */
@@ -454,7 +485,7 @@ class ScreensTest {
     /** До настроек два осознанных касания, а два ответа подряд не проскакивают на следующий вопрос. */
     @Test fun gateAndDoubleTap() {
         launch(); ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-        views(c.get().window.decorView).first { it.contentDescription == "Для помощника" }.performClick(); idle()
+        views(c.get().window.decorView).first { it.contentDescription == "Настройки" }.performClick(); idle()
         assertTrue(has("Это для помощника")); shot("97_gate"); assertNull(shadowOf(c.get()).nextStartedActivity)
         press("Я помощник, открыть"); assertEquals(SettingsActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
         press("Вернуться к ворону"); assertTrue(has("Вайфай выключен"))
@@ -571,7 +602,7 @@ class ScreensTest {
     }
 
     @Test fun settingsAreSaved() {
-        val s = Robolectric.buildActivity(SettingsActivity::class.java, Intent().putExtra(SettingsActivity.FIRST, true)).setup()
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         val e = views(s.get().window.decorView).filterIsInstance<EditText>()
         listOf("Ира", "+70000000000", "01", "88000000000", "12345").forEachIndexed { i, x -> e[i].setText(x) }
         assertTrue(texts(s.get()).contains("Каждый месяц 1-го числа."))

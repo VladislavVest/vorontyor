@@ -32,25 +32,43 @@ class SettingsActivity : Activity() {
         build()
     }
 
+    /** Настройку прошли заново: поля здесь старые, а сохранять их поверх новых нельзя. */
+    private var stale = false
+
+    override fun onResume() {
+        super.onResume()
+        if (stale) { stale = false; build() }
+    }
+
     override fun onPause() {
-        save()
+        if (!stale) save()
         super.onPause()
     }
 
     private fun build() {
         val p = Engine.prefs
-        val first = intent.getBooleanExtra(FIRST, false)
         look = Look.of(this, p.theme)
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(28))
         }
         col.addView(card().apply {
-            addView(label(look, 28f, true).apply { text = if (first) "Сначала настроим" else "Настройки" })
+            addView(label(look, 28f, true).apply { text = "Настройки" })
             addView(label(look, 18f).apply {
-                text = "Этот экран для того, кто помогает с телефоном. Всё можно пропустить и заполнить потом."
+                text = if (p.self) "Всё можно пропустить и заполнить потом." else "Этот экран для того, кто помогает с телефоном. Всё можно пропустить и заполнить потом."
             }, full(6))
         })
+
+        col.addView(card("Что настроено").apply {
+            val all = Setup.items().map { it to Setup.state(this@SettingsActivity, it) }
+            val left = all.count { it.second != Setup.State.DONE }
+            hint(if (left == 0) "Всё настроено." else "Осталось ${count(left.toLong(), "шаг", "шага", "шагов")}. Чинить я буду и без них, но с ними смогу больше.")
+            for ((i, st) in all) addView(label(look, 19f, st == Setup.State.DONE).apply { text = "${i.title}: ${st.word}"; gravity = Gravity.START }, full(6))
+            addView(button(look, if (all.none { it.second == Setup.State.DONE }) "Настроить по шагам" else "Пройти настройку заново", false) {
+                save(); stale = true
+                startActivity(Intent(this@SettingsActivity, PrepareActivity::class.java))
+            }, full(12))
+        }, full(12))
 
         col.addView(card("Кого звать на помощь").apply {
             helper = field("Имя", p.helper, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, "Введите имя")
@@ -74,17 +92,11 @@ class SettingsActivity : Activity() {
             hint("Накануне оплаты ворон один раз напомнит. Мобильный интернет оплачивается отдельно, сюда его не надо.")
         }, full(12))
 
-        col.addView(card("Подготовить телефон").apply {
-            hint("Здесь же вписывают пароль от вайфая. Пройди это один раз сам, на телефоне того, кому помогаешь. Потом телефон не будет задавать пугающих вопросов, и останется одна кнопка «Починить».")
-            addView(button(look, if (p.prepared) "Пройти ещё раз" else "Подготовить", !p.prepared) { save(); startActivity(Intent(this@SettingsActivity, PrepareActivity::class.java)) }, full(10))
-        }, full(12))
-
         col.addView(card("Как выглядит").apply {
             for (t in Theme.entries) addView(
                 button(look, t.title, t == p.theme) {
                     save()
                     p.theme = t
-                    intent.putExtra(FIRST, first)
                     build()
                 },
                 full(8),
@@ -105,7 +117,7 @@ class SettingsActivity : Activity() {
             fun name() = if (p.readAll) "Читать всё само: да" else "Читать всё само: нет"
             b = button(look, name(), false) { p.readAll = !p.readAll; b.text = name() }
             addView(b, full(8))
-            hint(if (Reader.ready == false) "На этом телефоне нет русского голоса. Поставить его поможет «Подготовить телефон»." else "Для тех, кому трудно читать: ворон сам прочитает каждый экран. Иначе читает, только если коснуться «Прочитать вслух».")
+            hint(if (Reader.ready == false) "На этом телефоне нет русского голоса. Поставить его помогут шаги настройки." else "Для тех, кому трудно читать: ворон сам прочитает каждый экран. Иначе читает, только если коснуться «Прочитать вслух».")
         }, full(12))
 
         col.addView(button(look, "Готово", true) { finish() }, full(16))
@@ -134,17 +146,6 @@ class SettingsActivity : Activity() {
             hint("Скопирую записи о проверках и открою наш чат в Телеграме, там их надо вставить. Имён, телефонов и номера договора в записях нет. Старые записи удаляются сами через 30 дней.")
         }, full(20))
         page(look, col, backBar(look) { finish() })
-    }
-
-    /** Сразу показываем, как поняли: и «1», и «01» это первое число. */
-    private fun payWords(typed: String): String {
-        val day = typed.toIntOrNull()
-        return when {
-            typed.isEmpty() -> "Пусто: напоминать не буду."
-            day == null || day !in 1..31 -> "Нужно число от 1 до 31."
-            day > 28 -> "Каждый месяц $day-го числа, в коротком месяце в последний день."
-            else -> "Каждый месяц $day-го числа."
-        }
     }
 
     private fun save() {
@@ -190,6 +191,15 @@ class SettingsActivity : Activity() {
         addView(e, full(4))
         return e
     }
+}
 
-    companion object { const val FIRST = "first" }
+/** Сразу показываем, как поняли: и «1», и «01» это первое число. */
+fun payWords(typed: String): String {
+    val day = typed.toIntOrNull()
+    return when {
+        typed.isEmpty() -> "Пусто: напоминать не буду."
+        day == null || day !in 1..31 -> "Нужно число от 1 до 31."
+        day > 28 -> "Каждый месяц $day-го числа, в коротком месяце в последний день."
+        else -> "Каждый месяц $day-го числа."
+    }
 }

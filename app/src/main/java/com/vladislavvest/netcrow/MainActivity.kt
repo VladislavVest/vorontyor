@@ -86,9 +86,8 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) { }
         build()
-        if (!Engine.prefs.setupDone) {
-            Engine.prefs.setupDone = true
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.FIRST, true))
+        if (!Engine.prefs.setupDone && state == null) {
+            startActivity(Intent(this, PrepareActivity::class.java))
         }
     }
 
@@ -204,7 +203,7 @@ class MainActivity : Activity() {
             imageTintList = ColorStateList.valueOf(look.ink)
             // на рисованном фоне шестерёнка терялась бы среди веток
             if (look.picture != 0) background = rounded(look.card, 26)
-            contentDescription = "Для помощника"
+            contentDescription = "Настройки"
             setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener { if (Engine.now() - turnedAt > 600) { Sounds.play(Snd.TAP); gate() } }
         }
@@ -462,6 +461,7 @@ class MainActivity : Activity() {
 
     /** Настройки за дверкой: случайно туда не попасть и ничего не сбить. */
     private fun gate() {
+        if (Engine.prefs.self) return startActivity(Intent(this, SettingsActivity::class.java))
         clean()
         pic(Pic.HELLO)
         say("Это для помощника", "Здесь настройки. Их меняет тот, кто помогает тебе с телефоном.\n\nТебе сюда не нужно: я и так всё умею.")

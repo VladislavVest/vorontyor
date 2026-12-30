@@ -34,6 +34,10 @@ class Prefs(val p: SharedPreferences) {
     var setupDone: Boolean
         get() = p.getBoolean("setup_done", false)
         set(v) = p.edit().putBoolean("setup_done", v).apply()
+    /** Настраивают себе, а не родителям: про помощника не говорим. */
+    var self: Boolean
+        get() = p.getBoolean("self", false)
+        set(v) = p.edit().putBoolean("self", v).apply()
     /** Подготовку телефона прошли до конца. */
     var prepared: Boolean
         get() = p.getBoolean("prepared", false)
