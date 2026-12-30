@@ -1,14 +1,14 @@
 package com.vladislavvest.netcrow
 
 /** Картинка сверху: поза ворона или показ шторки по кругу. */
-enum class Pic { HELLO, SEARCH, FIX, WAIT, JOY, SAD, ASK, CALL, LIGHT, BOX, LAMP, CABLE, UNPLUG, PLUG, BILL, SHADE_WIFI, SHADE_PLANE, SHADE_MOBILE }
+enum class Pic { HELLO, SEARCH, FIX, WAIT, JOY, SAD, ASK, CALL, LIGHT, BOX, LAMP, CABLE, UNPLUG, PLUG, BILL, SHADE_WIFI, SHADE_PLANE, SHADE_MOBILE, PANEL_ON, PANEL_OFF, PANEL_AGAIN }
 
 /** AUTO нажимает не человек: ворон сам увидел, что нужное сделано. */
 enum class Act { YES, NO, THIRD, AUTO }
 
 enum class Open { CLOCK, AIRPLANE, WIFI, WIFI_LIST, SAVE_WIFI, SAVE_SPARE, VPN, DNS, PORTAL, MOBILE }
 
-enum class Ask { CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, SAVE_WIFI, SAVE_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
+enum class Ask { CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, WIFI_AGAIN, WIFI_OFF, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, SAVE_WIFI, SAVE_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
 
 /** С этой скорости, в мегабитах, видео идёт без остановок, а ниже второй и страницы открываются еле-еле. */
 const val FAST = 8.0
@@ -144,7 +144,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         if (c.link == Link.FULL) return working()
         if (c.link == Link.LIMITED && !s.vpn && !phone.look().ownDns) return limited()
 
-        return planeFirst() ?: clock() ?: vpnFirst() ?: wifiOn() ?: vpn() ?: portal() ?: plane() ?: wifiRestart() ?: join() ?: spare() ?: dns() ?: portal() ?: atHome() ?: mobile() ?: failed()
+        return planeFirst() ?: clock() ?: vpnFirst() ?: wifiOn() ?: vpn() ?: portal() ?: plane() ?: wifiRestart() ?: join() ?: spare() ?: dns() ?: portal() ?: atHome() ?: plane(late = true) ?: mobile() ?: failed()
     }
 
     /**
@@ -154,12 +154,12 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     fun main(fix: Boolean): Outcome {
         wifiOnly = true; mainOnly = true; spareTried = true
         face.work(Pic.SEARCH, "Проверяю твой вайфай…", "Интернет пропадёт на минуту, так и надо.", 45_000)
-        if (!phone.look().wifiOn) switchWifi(true)
+        if (!phone.look().wifiOn && (hands || !switchWifi(true))) askOn()
         val s = phone.look()
         val ok = phone.join()
         face.note("Вернуться на свой вайфай: телефон ${if (ok) "принял" else "отказал"}")
         var on = if (ok) moved(s, 25_000) || phone.look().let { it.wifiConnected && it.wifiId == s.wifiId } else false
-        if (!ok) on = pick(false)
+        if (!ok && phone.look().wifiOn) on = pick(false)
         if (on && check(15_000).link == Link.FULL) return Outcome(true, "Твой вайфай работает!", "Он снова с интернетом. ${if (ok) "Я вернул тебя" else "Мы вернулись"} на него, теперь всё как раньше.", spare = false)
         // телефон не ушёл с запасного: чинить нечего, мы свой вайфай даже не видели
         if (!ok && !on) {
@@ -170,8 +170,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         val o = failed()
         face.work(Pic.FIX, "Возвращаю запасной вайфай…", "Сейчас интернет снова появится.", 40_000)
         val was = phone.look()
-        phone.join(true)
-        moved(was, 25_000)
+        if (phone.join(true)) moved(was, 25_000) else if (on) pick(true)
         if (check(12_000).link == Link.NONE) return o.copy(body = "${o.body}\n\nЗапасной вайфай пока тоже не отвечает.")
         return if (!fix) Outcome(true, "Твой вайфай пока без интернета", "Я вернул запасной, через него всё работает. Завтра спрошу снова.", spare = true)
         else Outcome(
@@ -447,14 +446,16 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     private var planeAsked = false
 
     /** Пока включён режим полёта, вайфай ни включить, ни перезапустить: Android не даёт. */
-    private fun plane(): Outcome? {
+    private fun plane(late: Boolean = false): Outcome? {
         if (planeAsked || !phone.look().airplane) return null
-        planeAsked = true
         val linked = phone.look().wifiConnected
+        // вайфай включает и выключает человек, самолётик ему не мешает. Мешает он только мобильному интернету
+        if (linked && hands && !(late && phone.look().sim)) return null
+        planeAsked = true
         val a = face.ask(
             Question(
                 Ask.PLANE, Pic.SHADE_PLANE, "Включён режим полёта",
-                (if (linked) "Он не даёт мне перезапустить вайфай." else "Из-за него телефон ни с чем не связан.") + " Выключим его:\n\n$SHADE\n3. Найди там самолётик, сейчас он яркий. $TOUCH его. Самолётик станет серым, и я сразу это увижу.",
+                (if (linked && hands) "Вайфай починить не вышло, а мобильному интернету мешает этот режим." else if (linked) "Он не даёт мне перезапустить вайфай." else "Из-за него телефон ни с чем не связан.") + " Выключим его:\n\n$SHADE\n3. Найди там самолётик, сейчас он яркий. $TOUCH его. Самолётик станет серым, и я сразу это увижу.",
                 no = "Не получается", open = "Открыть настройки" to Open.AIRPLANE,
                 help = "1. $TOUCH большой кнопки ниже. Откроются настройки телефона.\n" +
                     "2. Найди строчку «Режим полёта» или «Авиарежим». Справа от неё цветной ползунок.\n" +
@@ -474,19 +475,12 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
 
     private fun wifiOn(): Outcome? {
         if (phone.look().wifiOn) return null
-        face.work(Pic.FIX, "Включаю вайфай…", "Если появится окошко с вопросом, $touch слова «Разрешить».", 8_000)
+        if (!hands) face.work(Pic.FIX, "Включаю вайфай…", "Если появится окошко с вопросом, $touch слова «Разрешить».", 8_000)
         wifiTouched = true
         var who = "Я его включил."
-        if (!switchWifi(true)) {
+        if (hands || !switchWifi(true)) {
             who = "Мы его включили."
-            val a = face.ask(
-                Question(
-                    Ask.WIFI_ON, Pic.SHADE_WIFI, "Включи вайфай",
-                    "Телефон не даёт мне самому, поможешь?\n\n$WIFI_SHADE",
-                    no = "Не получается", open = "Открыть вайфай" to Open.WIFI, help = WIFI_HELP,
-                ),
-            ) { phone.look().wifiOn }
-            if (a != Act.AUTO) return null
+            if (!askOn("Телефон не даёт мне самому, поможешь?\n\n")) return null
         }
         val fact = "Вайфай был выключен. $who"
         face.work(Pic.WAIT, "Вайфай включён!", "Жду, когда он подключится.", 25_000)
@@ -496,6 +490,38 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
             return null
         }
         return after(fact, keep = true)
+    }
+
+    /** Новый Android программам вайфай трогать не даёт: включает человек, а ворон открывает нужное место и видит, что вышло. */
+    private val hands by lazy { !phone.canSwitch() }
+
+    private var onAsked = false
+
+    private fun askOn(why: String = ""): Boolean = if (onAsked) phone.look().wifiOn else face.ask(
+        if (hands) Question(
+            Ask.WIFI_ON, Pic.PANEL_ON, "Включи вайфай",
+            "Он выключен. Это два касания:\n\n1. $TOUCH большой кнопки ниже. Откроется вайфай.\n2. Справа от слова Wi-Fi серый ползунок. $TOUCH его. Он станет цветным, и я сразу это увижу.",
+            no = "Не получается", open = "Открыть вайфай" to Open.WIFI, help = "Попробуем через шторку:\n\n$WIFI_SHADE",
+        ) else Question(
+            Ask.WIFI_ON, Pic.SHADE_WIFI, "Включи вайфай", why + WIFI_SHADE,
+            no = "Не получается", open = "Открыть вайфай" to Open.WIFI, help = WIFI_HELP,
+        ),
+    ) { phone.look().wifiOn }.also { onAsked = true; wifiTouched = true } == Act.AUTO
+
+    /** То же, что wifiRestart, но руками человека. */
+    private fun again(): Boolean {
+        val was = phone.look()
+        var off = false
+        val a = face.ask(
+            Question(
+                Ask.WIFI_AGAIN, Pic.PANEL_AGAIN, "Вайфай завис?",
+                "Выключим его и включим.\n\n1. $TOUCH большой кнопки ниже.\n2. Коснись цветного ползунка справа, он станет серым.\n3. Сосчитай до трёх и коснись его снова.",
+                no = "Не получается", open = "Открыть вайфай" to Open.WIFI,
+            ),
+        ) { phone.look().let { if (!it.wifiOn) off = true; it.wifiOn && (off || it.wifiConnected && (!was.wifiConnected || it.wifiId != was.wifiId)) } }
+        if (a == Act.AUTO) return true
+        if (!phone.look().wifiOn) askOn() // выключить вышло, а включить обратно нет: так не оставляем
+        return false
     }
 
     /** Самый частый случай: интернет есть, а сервер VPN лёг. Тогда с него и начинаем, остальное трогать незачем. */
@@ -589,21 +615,22 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     ) { !phone.look().vpn } == Act.AUTO
 
     private fun wifiRestart(): Outcome? {
-        if (wifiTouched || phone.look().let { !it.wifiOn || it.airplane }) return null
+        if (wifiTouched || phone.look().let { !it.wifiOn || it.airplane && !hands }) return null
         wifiTouched = true
+        if (hands) {
+            if (!again()) return null
+            did += "Вайфай перезапустили."
+            tried = HUNG_WE
+            face.work(Pic.WAIT, "Вайфай включён!", "Жду, когда он подключится.", 25_000)
+            if (!waitFor(20_000) { phone.look().wifiConnected }) return null
+            return after(HUNG_WE)
+        }
         face.work(Pic.FIX, "Перезапускаю вайфай…", "Иногда он просто зависает. Если появится окошко с вопросом, $touch слова «Разрешить».", 25_000)
         if (!switchWifi(false)) return null // не выключил, значит, и не перезапускали
         face.sleep(1_500)
         if (!switchWifi(true)) {
             // выключили сами, значит, обязаны включить обратно
-            val a = face.ask(
-                Question(
-                    Ask.WIFI_ON, Pic.SHADE_WIFI, "Включи вайфай",
-                    WIFI_SHADE,
-                    no = "Не получается", open = "Открыть вайфай" to Open.WIFI, help = WIFI_HELP,
-                ),
-            ) { phone.look().wifiOn }
-            if (a != Act.AUTO) return null
+            if (!askOn()) return null
         }
         did += "Вайфай перезапустили."
         tried = HUNG
@@ -888,18 +915,30 @@ if (phone.canSave()) "1. $TOUCH большой кнопки ниже. Телеф
         var c = check(6_000)
         if (c.link == Link.NONE && phone.look().wifiConnected) {
             // телефон может держаться за вайфай без интернета
-            if (switchWifi(false)) {
+            if (if (hands) askOff() else switchWifi(false)) {
+                if (hands) face.work(Pic.WAIT, "Пробую мобильный", "Проверяю, пойдёт ли интернет через него.", 20_000)
                 waitFor(10_000) { phone.look().mobileConnected }
                 c = check(8_000)
-                if (c.link == Link.NONE) switchWifi(true)
+                if (hands) notes += WIFI_OFF
+                else if (c.link == Link.NONE) switchWifi(true)
                 else notes += "Вайфай я пока выключил. Когда он оживёт, коснись кнопки «Починить», и я включу его снова."
             }
         }
-        if (c.link == Link.NONE) return vpn()
+        // вайфай выключил человек, поэтому итог берём тот, что был при включённом
+        if (c.link == Link.NONE) return vpn() ?: if (WIFI_OFF in notes) atHome?.let { it.copy(body = "${it.body}\n\n$WIFI_OFF") } else null
         facts.clear() // чинили вайфай, а помог мобильный: про вайфай скажем отдельно
         val o = result(c, "Интернет сейчас мобильный." + if (atHome == null) " Вайфай не работает." else "\n\nА вот дома: " + atHome.body.replaceFirstChar { it.lowercase() })
         return if (o == null) null else if (atHome == null) o.copy(needWifi = true) else o.copy(needWifi = true, sms = atHome.sms, helper = true, isp = atHome.isp, say = atHome.say)
     }
+
+    /** Телефон держится за вайфай без интернета и не идёт на мобильный. */
+    private fun askOff(): Boolean = face.ask(
+        Question(
+            Ask.WIFI_OFF, Pic.PANEL_OFF, "Выключи вайфай",
+            "Он без интернета и мешает мобильному.\n\n1. $TOUCH большой кнопки ниже.\n2. Справа от слова Wi-Fi цветной ползунок. Коснись его, он станет серым.",
+            no = "Не получается", open = "Открыть вайфай" to Open.WIFI,
+        ),
+    ) { !phone.look().wifiOn } == Act.AUTO
 
     // ---------- итоги ----------
 
@@ -945,7 +984,7 @@ if (phone.canSave()) "1. $TOUCH большой кнопки ниже. Телеф
     private fun made() = (facts + listOfNotNull(
         if (routerDone) "Мы выключали и включали коробочку с рожками." else null,
         if (!routerDone && "Шнуры проверили." in did) "Мы поправляли шнуры." else null,
-        if (!routerDone && "Вайфай перезапустили." in did) "Я перезапускал вайфай." else null,
+        if (!routerDone && "Вайфай перезапустили." in did) (if (hands) "Мы перезапускали вайфай." else "Я перезапускал вайфай.") else null,
     )).joinToString(" ")
 
     private fun failed(): Outcome {
@@ -1037,6 +1076,8 @@ if (phone.canSave()) "1. $TOUCH большой кнопки ниже. Телеф
         const val VPN_WINDOW = "Если появится окошко про подключение, не пугайся, это я прошу. $TOUCH слова «ОК»."
         const val VPN_OFF = "VPN выключили."
         const val REBOOT = "Коробочка с рожками зависла. Мы её выключили и включили, и помогло."
+        const val HUNG_WE = "Вайфай завис. Мы его перезапустили."
+        const val WIFI_OFF = "Вайфай пока выключен. Когда он оживёт, коснись кнопки «Починить», и мы включим его снова."
         const val HUNG = "Вайфай завис. Я его перезапустил."
         const val SLOW_SAY = "Интернет очень медленный, роутер перезагружали"
         const val SPARE = "Запасной не помог."

@@ -37,6 +37,7 @@ class Tape(private val realPhone: Phone, private val realFace: Face, private val
     val phone = object : Phone {
         override fun look() = take { realPhone.look() }
         override fun setWifi(on: Boolean) = take { realPhone.setWifi(on) }
+        override fun canSwitch() = take { realPhone.canSwitch() }
         override fun homeWifi(spare: Boolean) = take { realPhone.homeWifi(spare) }
         override fun join(spare: Boolean) = take { realPhone.join(spare) }
         override fun canSave() = take { realPhone.canSave() }

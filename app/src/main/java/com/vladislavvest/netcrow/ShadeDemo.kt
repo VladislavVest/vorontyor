@@ -17,7 +17,9 @@ class ShadeDemo(context: Context, private val target: Pic, private val look: Loo
     /** Для снимков в тестах: застыть в нужный миг, 0..1. */
     var frozen = -1f
 
-    init { contentDescription = "Проведи пальцем сверху вниз и нажми на значок" }
+    private val panel = target.name.startsWith("PANEL")
+
+    init { contentDescription = if (panel) "Коснись ползунка справа от слова Wi-Fi" else "Проведи пальцем сверху вниз и коснись значка" }
 
     private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 
@@ -36,6 +38,13 @@ class ShadeDemo(context: Context, private val target: Pic, private val look: Loo
         c.clipPath(Path().apply { addRoundRect(scr, r * .75f, r * .75f, Path.Direction.CW) })
         p.color = 0xFFBFD6D2.toInt()
         c.drawRect(scr, p)
+
+        if (panel) {
+            slider(c, scr, t, h, r)
+            c.restore()
+            if (frozen < 0) postInvalidateOnAnimation()
+            return
+        }
 
         // шторка: 0,10–0,42 едет вниз, 0,92–1 уезжает
         val open = ease((t - .10f) / .32f) * (1 - ease((t - .92f) / .08f))
@@ -79,6 +88,42 @@ class ShadeDemo(context: Context, private val target: Pic, private val look: Loo
         if (alpha > 0) finger(c, fx, fy, h * .075f * tap, alpha)
         c.restore()
         if (frozen < 0) postInvalidateOnAnimation()
+    }
+
+    /** Окошко снизу со словом Wi-Fi и ползунком: палец касается ползунка, а при перезапуске дважды. */
+    private fun slider(c: Canvas, scr: RectF, t: Float, h: Float, r: Float) {
+        val twice = target == Pic.PANEL_AGAIN
+        val from = if (target == Pic.PANEL_ON) 0f else 1f
+        val a = .40f; val b = .66f
+        val v = if (twice) 1 - ease((t - a) / .06f) + ease((t - b) / .06f) else from + (1 - 2 * from) * ease((t - .48f) / .07f)
+        val open = ease((t - .06f) / .2f) * (1 - ease((t - .93f) / .07f))
+        val tall = scr.height() * .46f
+        val top = scr.bottom - tall * open
+        p.style = Paint.Style.FILL
+        p.color = 0xFFFFF7EA.toInt()
+        c.drawRoundRect(RectF(scr.left, top, scr.right, scr.bottom + r), r * .7f, r * .7f, p)
+        val y = top + tall * .32f
+        sign(c, p, Pic.SHADE_WIFI, scr.left + scr.width() * .15f, y - h * .005f, h * .032f, 0xFF5B4A3A.toInt())
+        p.style = Paint.Style.FILL; p.color = 0xFF33261B.toInt(); p.textSize = h * .07f; p.isFakeBoldText = true
+        c.drawText("Wi-Fi", scr.left + scr.width() * .27f, y + h * .025f, p)
+        val w = scr.width() * .23f; val k = h * .036f; val x = scr.right - scr.width() * .08f - w
+        fun mix(m: Int, n: Int) = android.graphics.Color.rgb(
+            (android.graphics.Color.red(m) + (android.graphics.Color.red(n) - android.graphics.Color.red(m)) * v).toInt(),
+            (android.graphics.Color.green(m) + (android.graphics.Color.green(n) - android.graphics.Color.green(m)) * v).toInt(),
+            (android.graphics.Color.blue(m) + (android.graphics.Color.blue(n) - android.graphics.Color.blue(m)) * v).toInt(),
+        )
+        p.color = mix(0xFFB9AFA2.toInt(), 0xFFE8741A.toInt())
+        c.drawRoundRect(RectF(x, y - k, x + w, y + k), k, k, p)
+        p.color = 0xFFFFFFFF.toInt()
+        c.drawCircle(x + k + (w - 2 * k) * v, y, k * .78f, p)
+        // строчки сетей под ползунком, пока вайфай включён
+        p.color = 0xFFE3D6C0.toInt(); p.alpha = (255 * v).toInt()
+        for (i in 0..1) c.drawRoundRect(RectF(scr.left + scr.width() * .1f, y + h * (.085f + i * .06f), scr.right - scr.width() * (.25f + .15f * i), y + h * (.115f + i * .06f)), h * .015f, h * .015f, p)
+        p.alpha = 255
+        val go = ease((t - .24f) / .14f)
+        val tap = if (t in (if (twice) a - .02f else .46f)..(if (twice) a + .05f else .54f) || twice && t in b - .02f..b + .05f) .82f else 1f
+        val alpha = (255 * ease((t - .16f) / .08f) * (1 - ease((t - .84f) / .08f))).toInt()
+        if (alpha > 0) finger(c, scr.centerX() + (x + w / 2 - scr.centerX()) * go, y + h * .012f + h * .16f * (1 - go), h * .06f * tap, alpha)
     }
 
     private fun finger(c: Canvas, x: Float, y: Float, s: Float, alpha: Int) {

@@ -42,7 +42,7 @@ private const val GO1 = "один раз коротко коснись боль�
 private const val GO = "Один раз коротко коснись большой кнопки"
 private const val LOOKING = "Проверяю интернет…"
 
-fun hello(s: Seen, net: Boolean?): Hello {
+fun hello(s: Seen, net: Boolean?, self: Boolean = true): Hello {
     val dead = s.wifiConnected && !s.vpn && net == false
     val mobile = s.mobileChecked && (dead || !s.wifiConnected)
     val words = s.copy(wifiChecked = !dead && s.wifiChecked).wifiWords
@@ -56,7 +56,7 @@ fun hello(s: Seen, net: Boolean?): Hello {
         s.wifiConnected -> Hello(LOOKING, "Смотрю, есть ли он в вайфае.")
         // вайфай в режиме полёта работать может, тогда самолётик не беда
         s.airplane -> Hello("Включён режим полёта", "$GO, и я подскажу, что делать.")
-        !s.wifiOn -> Hello("Вайфай выключен", "$GO, и я сам его включу.")
+        !s.wifiOn -> Hello("Вайфай выключен", if (self) "$GO, и я сам его включу." else "$GO, и я покажу, как его включить.")
         else -> Hello("Вайфай не подключён", "$GO, и я всё проверю.")
     }
 }
@@ -73,6 +73,8 @@ interface Phone {
     fun look(): Seen
     /** true = телефон принял просьбу. Что вышло на деле, смотрим через look(). */
     fun setWifi(on: Boolean): Boolean
+    /** Даёт ли телефон программе самой включать и выключать вайфай. Нет, значит, это делает человек, а ворон показывает и замечает. */
+    fun canSwitch(): Boolean = true
     /** Название и пароль домашнего вайфая или запасного, если их вписали заранее. */
     fun homeWifi(spare: Boolean = false): Pair<String, String>? = null
     /** Подключиться к своему вайфаю или к запасному. true = телефон принял просьбу. */

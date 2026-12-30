@@ -639,6 +639,22 @@ class ScreensTest {
         assertTrue(shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm != null)
     }
 
+    /** Новый Android: сам ворон вайфай не трогает, кнопка открывает окно вайфая, а дальше он всё видит сам. */
+    @Test fun newAndroidButtons() {
+        Engine.phone = object : Phone by fake { override fun canSwitch() = false; override fun setWifi(on: Boolean): Boolean = error("вайфай трогать нельзя") }
+        seen = Seen(); launch(); assertTrue(has("и я покажу, как его включить")); shot("a0_home")
+        assertTrue(!Setup.items().contains(Setup.Item.WIFI))
+        press("Починить"); await("Включи вайфай"); c.get().demo!!.frozen = .75f; shot("a1_on")
+        press("Открыть вайфай"); assertEquals(android.provider.Settings.Panel.ACTION_WIFI, shadowOf(c.get()).nextStartedActivity.action)
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+        await("Готово! Интернет работает", 30); assertTrue(has("Мы его включили"))
+        for ((i, t) in listOf(Theme.DAY, Theme.NIGHT, Theme.WINTER, Theme.FOREST).withIndex()) {
+            Engine.prefs.theme = t; launch(); val again = i % 2 == 0
+            Engine.show(Stage.Asking(QUESTIONS[if (again) Ask.WIFI_AGAIN else Ask.WIFI_OFF]!!, Engine.now())); idle()
+            c.get().demo!!.frozen = listOf(.36f, .5f, .55f, .7f)[i]; shot("a${i + 2}_${if (again) "again" else "off"}")
+        }
+    }
+
     /** Режим полёта в настройке: просим выключить и сами продолжаем; а если вайфай работает, не просим. */
     @Test fun setupInAirplane() {
         seen = Seen(airplane = true, wifiOn = true, wifiConnected = true, wifiChecked = true)

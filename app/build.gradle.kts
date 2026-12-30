@@ -19,8 +19,9 @@ android {
     defaultConfig {
         applicationId = "com.vladislavvest.netcrow"
         minSdk = 26
-        // Нарочно 28: приложениям с targetSdk 29 и выше Android не даёт включать вайфай.
-        targetSdk = if (probe.isEmpty() || probe == "novpn") 28 else 36
+        // 36: на сборки с targetSdk 28 Play Защита пишет «Вредоносное приложение». Цена: Android 10 и новее не даёт программе самой включать вайфай, это делает человек (Phone.canSwitch).
+        // Прежний вариант: -PoldTarget=true, код под него весь на месте.
+        targetSdk = if (probe == "novpn" || findProperty("oldTarget") == "true") 28 else 36
         versionCode = build
         versionName = (findProperty("versionName") as String? ?: "0.1.0") + if (test) " (тест $build)" else ""
         if (test) applicationIdSuffix = ".test"
@@ -56,7 +57,7 @@ android {
     }
     if (probe.isNotEmpty()) sourceSets.getByName("release").manifest.srcFile("probe/$probe.xml")
     buildFeatures.buildConfig = true
-    lint { checkReleaseBuilds = false } // ругается на старый targetSdk
+    lint { checkReleaseBuilds = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

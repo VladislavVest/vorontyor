@@ -14,6 +14,8 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     var t = 0L
     var slow = false
     var wifiAllowed = true
+    var canSwitch = true
+    override fun canSwitch() = canSwitch
     var wifiJoins = true
     var consent = Consent.YES
     var vpnDrops = true
@@ -29,6 +31,7 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
 
     override fun look() = s
     override fun setWifi(on: Boolean): Boolean {
+        assertTrue("телефон не даёт трогать вайфай, а ворон трогает", canSwitch)
         calls += "wifi $on"
         if (!wifiAllowed) return false
         s = s.copy(wifiOn = on, wifiConnected = false, wifiChecked = false, wifiId = "")
@@ -73,7 +76,8 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
         mom(q.words.joinToString(" "))
         for (x in q.words) assertFalse("«нажми» вместо «коротко коснись»: $x", x.contains("ажми"))
         if (q.steps.size > 1) assertTrue(q.steps.all { it.text.length < 330 })
-        collecting?.putIfAbsent(q.id, q)
+        // на экранах проверяем то, что увидят на новых телефонах
+        if (!canSwitch) collecting?.put(q.id, q) else collecting?.putIfAbsent(q.id, q)
         val a = (human[q.id] ?: error("ворон спросил лишнее: ${q.id}")).invoke(this)
         if (a == Act.AUTO) assertTrue("${q.id}: условие не выполнено", done())
         if (a == Act.YES) assertTrue(q.yes != null)
@@ -146,6 +150,29 @@ class DoctorTest {
         val w = World(Seen()) { full(s.wifiConnected) }.on(Ask.WIFI_ON) { s = home; Act.AUTO }
         w.wifiAllowed = false
         assertTrue(w.run().ok)
+    }
+
+    /** Телефон вайфай трогать не даёт: включает, перезапускает и выключает человек, а ворон это замечает. */
+    @Test fun newAndroid() {
+        fun w(s: Seen, net: World.() -> Link) = World(s, net = net).apply { canSwitch = false }
+        val off = w(Seen()) { full(s.wifiConnected) }.on(Ask.WIFI_ON) { s = s.copy(wifiOn = true); after(3_000) { s = home }; Act.AUTO }
+        assertTrue(off.run().let { it.ok && it.body.contains("Вайфай был выключен. Мы его включили.") }); assertEquals(listOf(Ask.WIFI_ON), off.asked)
+        // завис: выключили и включили
+        val hung = w(dead.copy(wifiId = "1")) { full(s.wifiId == "2") }.on(Ask.WIFI_AGAIN) { s = home.copy(wifiId = "2"); Act.AUTO }
+        assertTrue(hung.run().let { it.ok && it.body.contains("Мы его перезапустили") }); assertEquals(listOf(Ask.WIFI_AGAIN), hung.asked)
+        // выключил, а включить не смог: просим включить, выключенным не бросаем
+        val half = w(dead) { full(s.wifiChecked) }.on(Ask.WIFI_AGAIN) { s = Seen(); Act.NO }.on(Ask.WIFI_ON) { s = home; Act.AUTO }
+        half.on(Ask.LIGHT) { Act.YES }.on(Ask.AT_HOME) { Act.YES }.on(Ask.RED_LAMP) { Act.NO }.on(Ask.ROUTER) { Act.NO }
+        half.run(); assertEquals(listOf(Ask.WIFI_AGAIN, Ask.WIFI_ON), half.asked.take(2))
+        // самолётик вайфаю не мешает, про него спрашиваем в конце, ради мобильного
+        val fly = w(dead.copy(airplane = true, sim = true)) { full(s.mobileData) }.on(Ask.WIFI_AGAIN) { Act.NO }.on(Ask.LIGHT) { Act.YES }.on(Ask.AT_HOME) { Act.YES }.on(Ask.RED_LAMP) { Act.NO }.on(Ask.ROUTER) { Act.NO }
+            .on(Ask.PLANE) { s = s.copy(airplane = false); Act.AUTO }.on(Ask.MOBILE) { s = s.copy(mobileData = true, mobileConnected = true); Act.AUTO }
+        assertTrue(fly.run().ok); assertEquals(listOf(Ask.PLANE, Ask.MOBILE), fly.asked.takeLast(2))
+        // телефон держится за мёртвый вайфай: просим выключить и говорим об этом в конце
+        val stuck = w(dead.copy(sim = true, mobileData = true)) { full(s.mobileConnected) }.on(Ask.WIFI_AGAIN) { Act.NO }.on(Ask.LIGHT) { Act.YES }.on(Ask.AT_HOME) { Act.YES }.on(Ask.RED_LAMP) { Act.NO }.on(Ask.ROUTER) { Act.NO }
+            .on(Ask.WIFI_OFF) { s = Seen(sim = true, mobileData = true); after(3_000) { s = s.copy(mobileConnected = true) }; Act.AUTO }
+        assertTrue(stuck.run().let { it.ok && it.body.contains("Вайфай пока выключен") })
+        assertTrue(listOf(off, hung, half, fly, stuck).all { it.calls.none { c -> c.startsWith("wifi") } })
     }
 
     @Test fun airplane() {
@@ -480,8 +507,9 @@ class DoctorTest {
                 Seen(on, con, con && b(), con && b(), if (b()) "7" else "", r.nextInt(5) == 0, b(), r.nextInt(5) == 0, b(), b(), b(), r.nextInt(5) == 0),
                 if (b()) "10 декабря" else null,
             ) { if (r.nextInt(12) == 0) Link.entries[r.nextInt(3)] else Link.NONE }
+            w.canSwitch = b(); if (!w.canSwitch) w.joins = false
             w.wifiAllowed = b(); w.wifiJoins = b(); w.vpnDrops = b(); w.slow = b()
-            w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0; if (r.nextInt(3) == 0) w.saved = "Dom" to "Pass12345"; w.joins = b(); w.canSave = b()
+            w.consent = Consent.entries[r.nextInt(3)]; w.clockBad = r.nextInt(6) == 0; if (r.nextInt(3) == 0) w.saved = "Dom" to "Pass12345"; w.joins = w.canSwitch && b(); w.canSave = b()
             if (w.saved != null && b()) { w.spare = "Dva" to "Word12345"; w.on = b(); if (con) w.s = w.s.copy(wifiId = "1"); w.mainNet = if (b()) dead else null; w.spareNet = if (b()) dead else if (b()) home else null }
             val slow = r.nextInt(6) == 0; if (slow) { if (b()) w.net = { Link.FULL }; w.speeds = MutableList(4) { listOf(null, .5, 3.0, 30.0)[r.nextInt(4)] } }
             val one = r.nextInt(5) == 0; if (one && b()) w.net = { Link.FULL }
@@ -489,11 +517,13 @@ class DoctorTest {
                 when (a) {
                     Ask.ONE_KIND -> if (b()) Act.YES else Act.THIRD
                     Ask.RED_LAMP -> listOf(Act.YES, Act.NO, Act.THIRD)[r.nextInt(3)]
-                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
+                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.WIFI_AGAIN, Ask.WIFI_OFF, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
                         s = when (a) {
                             Ask.CLOCK -> { clockBad = false; s }
                             Ask.PLANE -> s.copy(airplane = false)
                             Ask.WIFI_ON -> s.copy(wifiOn = true)
+                            Ask.WIFI_AGAIN -> s.copy(wifiConnected = true, wifiId = "again")
+                            Ask.WIFI_OFF -> s.copy(wifiOn = false, wifiConnected = false, wifiChecked = false, wifiId = "")
                             Ask.VPN_BY_HAND -> s.copy(vpnId = "")
                             Ask.DNS -> s.copy(ownDns = false)
                             Ask.PORTAL -> s.copy(portal = false, wifiChecked = true)
@@ -510,7 +540,9 @@ class DoctorTest {
             val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w).main(b()).also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one, slow = slow) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
             if (o.isp) assertTrue(Ask.ROUTER in w.asked)
             // сами выключили вайфай и не вернули: только если мобильный от этого заработал
-            if (before && !w.s.wifiOn && w.wifiAllowed) assertTrue(o.body.contains("Вайфай я пока выключил"))
+            if (before && !w.s.wifiOn && w.wifiAllowed && w.canSwitch) assertTrue(o.body.contains("Вайфай я пока выключил"))
+            if (before && !w.s.wifiOn && !w.canSwitch) assertTrue("прогон $it: ${o.body}", o.body.contains("Вайфай пока выключен"))
+            if (!w.canSwitch) assertFalse(o.body + o.made, Regex("Я (его включил|перезапускал|подключил)").containsMatchIn(o.body + o.made))
         }
     }
 }

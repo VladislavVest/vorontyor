@@ -335,7 +335,7 @@ class MainActivity : Activity() {
         val phone = Engine.phone!!
         val s = phone.look()
         if (s != lastSeen) { if (s.wifiConnected != lastSeen?.wifiConnected || s.vpn != lastSeen?.vpn) wifiNet = null; lastSeen = s; askAt = 0 }
-        if (!aside && (hello(s, wifiNet) != greeting || Engine.askMain() != offered)) { shown = null; draw() }
+        if (!aside && (hello(s, wifiNet, Engine.phone!!.canSwitch()) != greeting || Engine.askMain() != offered)) { shown = null; draw() }
         if (asking || !(if (s.vpn) s.anyNetwork else s.wifiConnected) || Engine.now() < askAt) return
         asking = true
         thread(name = "wifi") {
@@ -359,7 +359,7 @@ class MainActivity : Activity() {
     private fun home() {
         pic(Pic.HELLO)
         val s = Engine.phone!!.look()
-        val h = hello(s, wifiNet).also { greeting = it }
+        val h = hello(s, wifiNet, Engine.phone!!.canSwitch()).also { greeting = it }
         offered = Engine.askMain()
         if (offered) {
             say("Проверить, заработал ли твой вайфай?", "Я подключал тебя к запасному. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, я сам верну запасной.")
@@ -545,7 +545,7 @@ class MainActivity : Activity() {
     private fun pic(p: Pic) {
         demo?.let { stage.removeView(it) }
         demo = null
-        val shade = p == Pic.SHADE_WIFI || p == Pic.SHADE_PLANE || p == Pic.SHADE_MOBILE
+        val shade = p == Pic.SHADE_WIFI || p == Pic.SHADE_PLANE || p == Pic.SHADE_MOBILE || p.name.startsWith("PANEL")
         crow.visibility = if (shade) View.GONE else View.VISIBLE
         if (shade) {
             demo = ShadeDemo(this, p, look)

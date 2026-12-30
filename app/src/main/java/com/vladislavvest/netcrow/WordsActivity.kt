@@ -63,7 +63,7 @@ enum class Word(val title: String, val scene: Scene?, val sign: Pic?, val text: 
         /** Что может быть непонятно на этом вопросе. */
         fun of(a: Ask): List<Word> = when (a) {
             Ask.PLANE -> listOf(PLANE, SHADE)
-            Ask.WIFI_ON -> listOf(WIFI, SHADE)
+            Ask.WIFI_ON, Ask.WIFI_AGAIN, Ask.WIFI_OFF -> listOf(WIFI, SHADE)
             Ask.MOBILE -> listOf(MOBILE, SHADE)
             Ask.SLOW_MOBILE -> listOf(MOBILE)
             Ask.VPN, Ask.VPN_BY_HAND -> listOf(VPN)

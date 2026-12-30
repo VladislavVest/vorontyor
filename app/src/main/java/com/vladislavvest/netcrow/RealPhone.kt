@@ -77,6 +77,9 @@ class RealPhone(private val ctx: Context) : Phone {
         false
     }
 
+    /** Программам, собранным под Android 10 и новее, телефон с Android 10 и новее этого не даёт. */
+    override fun canSwitch() = Build.VERSION.SDK_INT < 29 || ctx.applicationInfo.targetSdkVersion < 29
+
     override fun homeWifi(spare: Boolean) = Prefs(ctx).let {
         val (n, p) = if (spare) it.spareName to it.sparePass else it.wifiName to it.wifiPass
         if (n.isEmpty() || spare && n == it.wifiName) null else n to p

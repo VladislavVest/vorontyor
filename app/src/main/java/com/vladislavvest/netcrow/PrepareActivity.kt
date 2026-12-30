@@ -33,7 +33,7 @@ object Setup {
 
     private val xiaomi get() = listOf("xiaomi", "redmi", "poco").any { it in (Build.MANUFACTURER + " " + Build.BRAND).lowercase() }
 
-    fun items() = Item.entries.filter { (it.alone || !Engine.prefs.self) && (it != Item.UPDATES || Update.on) && (it != Item.START || xiaomi) }
+    fun items() = Item.entries.filter { (it.alone || !Engine.prefs.self) && (it != Item.WIFI || Engine.phone!!.canSwitch()) && (it != Item.UPDATES || Update.on) && (it != Item.START || xiaomi) }
 
     fun mark(i: Item, s: State) = Engine.prefs.p.edit().putString("setup_${i.name}", s.name).apply()
 
