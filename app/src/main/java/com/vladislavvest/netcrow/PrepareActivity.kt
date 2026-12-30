@@ -69,6 +69,10 @@ class PrepareActivity : Activity() {
     private var good = false
     private var busy = false
     private val edits = ArrayList<EditText>()
+    /** Сеть уже хранит сам телефон: просим забыть её. null = такого экрана нет. */
+    private var forget: Boolean? = null
+    /** Уходили в настройки вайфая: вернёмся и сами проверим. */
+    private var went = false
 
     private val parts get() = Setup.items().map(::part)
 
@@ -140,6 +144,7 @@ class PrepareActivity : Activity() {
     /** Вернулись из настроек телефона: смотрим, что вышло на самом деле. */
     override fun onResume() {
         super.onResume()
+        if (went) { went = false; forget?.let(::keep); return }
         if (said.isEmpty() || good) return
         when (now) {
             Setup.Item.UPDATES -> done(Update.allowed(this), if (Update.allowed(this)) "обновления разрешены" else "пока не разрешено")
@@ -152,7 +157,7 @@ class PrepareActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = goBack()
 
-    private fun goBack() { if (busy) return; if (only != null) finish() else if (at < 0) later() else turn(at - 1) }
+    private fun goBack() { if (busy) return; if (forget != null) { forget = null; said = ""; build() } else if (only != null) finish() else if (at < 0) later() else turn(at - 1) }
 
     private fun turn(to: Int) { at = to; said = ""; good = false; build() }
 
@@ -190,6 +195,18 @@ class PrepareActivity : Activity() {
             add(two("Ставлю маме или папе", "Спрячу настройки от случайных касаний, предложу чтение вслух"), true) { choose(false) }
             add(two("Себе", "На два шага короче, настройки открыты сразу"), false) { choose(true) }
             add(two("Потом", "Чинить буду и так, настройка в шестерёнке"), false, ::later)
+        } else if (forget != null) {
+            val spare = forget == true
+            val p = Engine.prefs
+            col.addView(card)
+            text("Остался один шаг", 28f, true, 0)
+            text("Ничего не сломано. Сеть «${if (spare) p.spareName else p.wifiName}» телефон сохранил сам, и Android не даёт мне её включать. Пусть он один раз её забудет, а я сохраню её заново и смогу подключать.", 21f)
+            val w = if (spare) p.sparePass else p.wifiPass
+            if (w.isNotEmpty()) text("Сначала проверь, верный ли пароль: «$w». Из телефона он сотрётся.", 19f, true, 14)
+            text("1. Коснись большой кнопки ниже. Откроется список сетей.\n\n2. Найди там «${if (spare) p.spareName else p.wifiName}» и коснись стрелочки или шестерёнки рядом с ней.\n\n3. Коснись «Удалить сеть» или «Забыть».\n\n4. Вернись сюда. Остальное я сделаю сам.", top = 14)
+            if (said.isNotEmpty()) text(said, 20f, true, 12)
+            add("Открыть вайфай", true) { went = open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            add(two("Оставить так", "Тогда буду просить тебя подключать её руками"), false) { forget = null; done(true, "запомнил. Подключать эту сеть попрошу тебя") }
         } else if (part == null) {
             Engine.prefs.prepared = true
             val self = Engine.prefs.self
@@ -264,14 +281,47 @@ class PrepareActivity : Activity() {
         if (spare && p.wifiName.isEmpty()) return done(false, "сначала нужна и первая сеть. Вернись на шаг назад и впиши её")
         if (spare && n == p.wifiName) return done(false, "это та же сеть, что и первая")
         if (w.isNotEmpty() && w.length < 8) return done(false, "пароль короче 8 знаков, проверь его")
+        keep(spare)
+    }
+
+    /** Просим телефон отдать сеть. По возвращении из настроек «Запомнить» нажимать уже не надо. */
+    private fun keep(spare: Boolean) {
         busy = true
+        said = if (forget != null) "Проверяю…" else "запоминаю…"; good = false; build()
         thread {
-            val mine = Engine.phone!!.mine(spare)
+            val ph = Engine.phone!!
+            val mine = ph.mine(spare)
+            val on = ph.look().wifiOn
+            // новую сеть телефон мог сразу и занять, а жить надо на домашней
+            if (spare && mine == true) home(ph)
             runOnUiThread {
-                if (mine == false) done(false, "запомнил, но эту сеть уже хранит сам телефон, и переключать её он мне не даёт. Открой настройки вайфая, коснись этой сети и слова «Забыть» или «Удалить». Потом вернись и ещё раз коснись «Запомнить», и телефон подключу я")
-                else done(true, "запомнил")
+                val again = forget != null
+                busy = false
+                if (mine == true || mine == null && !again) { forget = null; done(true, if (again) "эту сеть теперь подключу сам" else "запомнил") }
+                else {
+                    forget = spare
+                    said = if (!again) "" else if (!on) "Вайфай выключен. Включи его, и я проверю снова." else "Сеть пока ещё в телефоне. Попробуй шаги 2 и 3 ещё раз."
+                    Engine.note("Настройка: сеть хранит сам телефон, просим забыть")
+                    if (!isDestroyed) build()
+                }
             }
         }
+    }
+
+    /** Запасную сохранили, возвращаемся на домашнюю. Имя сети не видно, поэтому ждём смены подключения; не сменилось, значит, уже на ней. */
+    private fun home(ph: Phone) {
+        val was = ph.look()
+        val ok = ph.join(false)
+        if (ok) {
+            val from = Engine.now()
+            while (Engine.now() - from < 15_000) {
+                val s = ph.look()
+                if (s.wifiConnected && (s.wifiId != was.wifiId || Engine.now() - from > 6_000)) break
+                Thread.sleep(200)
+            }
+        }
+        ph.settle()
+        Engine.note("Запасную запомнили, вернуться на домашнюю: телефон ${if (ok) "принял" else "отказал"}")
     }
 
     private fun friend() {

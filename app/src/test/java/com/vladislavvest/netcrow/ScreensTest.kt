@@ -43,8 +43,10 @@ class ScreensTest {
     private var net: () -> Link = { Link.NONE }
 
     private var dbm: Int? = null
+    private var own: Boolean? = null
     private val fake = object : Phone {
         override fun signal() = dbm
+        override fun mine(spare: Boolean) = own
         override fun look() = seen
         override fun setWifi(on: Boolean): Boolean { seen = seen.copy(wifiOn = on, wifiConnected = on); return true }
         override fun sites() = Check(net())
@@ -75,6 +77,8 @@ class ScreensTest {
         views(c.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == t }.performClick()
         idle()
     }
+    /** С главного: «Починить», интернет в порядке, выбираем, что не так. */
+    private fun fixed() { press("Починить"); await("Что не так?") }
     private fun await(t: String, sec: Int = 20) {
         val end = System.currentTimeMillis() + sec * 1000
         while (System.currentTimeMillis() < end) {
@@ -193,7 +197,7 @@ class ScreensTest {
         await("Вайфай подключён, но интернета в нём нет")
         seen = Seen(sim = true); await("Вайфай выключен")
         seen = lte; await("Сейчас интернет мобильный")
-        press("Починить вайфай"); await("Мы сейчас дома?", 90)
+        press("Починить"); await("Мы сейчас дома?", 90)
         Engine.home()
     }
 
@@ -326,7 +330,7 @@ class ScreensTest {
     @Test fun asksToGoBack() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
         Engine.prefs.wifiName = "Dom"; Engine.prefs.spareName = "Dva"; known = true
-        Engine.prefs.askMain = System.currentTimeMillis() + 3_600_000; launch(); await("Интернет есть"); assertTrue(has("Починить свой вайфай")); shot("97_on_spare")
+        Engine.prefs.askMain = System.currentTimeMillis() + 3_600_000; launch(); await("Интернет есть"); fixed(); assertTrue(has("Починить свой вайфай")); shot("97_on_spare"); press("Всё хорошо")
         Engine.prefs.askMain = System.currentTimeMillis() - 1; await("Проверить, заработал ли"); shot("97_ask_main"); press("Не сейчас"); assertTrue(!has("Проверить, заработал ли"))
         assertTrue(Engine.prefs.askMain > System.currentTimeMillis() + 12 * 3_600_000L)
         Engine.prefs.askMain = System.currentTimeMillis() - 1; await("Проверить, заработал ли"); press("Да, проверить"); await("Твой вайфай работает!", 40); assertEquals(0L, Engine.prefs.askMain); shot("97_back")
@@ -368,15 +372,15 @@ class ScreensTest {
 
     @Test fun slowOnScreen() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }; speeds = mutableListOf(1.0, 30.0)
-        launch(); await("Интернет есть"); shot("96_home_buttons"); press("Интернет тормозит"); await("Подойди к коробочке"); shot("96_slow_near"); press("Готово, я рядом"); await("Стало быстрее!"); shot("96_slow_done")
-        press("Спасибо"); await("Интернет есть"); speeds = mutableListOf(1.0, 1.0); press("Интернет тормозит"); await("Подойди к коробочке"); press("Готово, я рядом"); await("Выключим и включим"); press("Не могу"); await("Быстрее пока не стало"); shot("96_slow_bad"); assertTrue(!has("Открыть Яндекс"))
+        launch(); await("Интернет есть"); shot("96_home_buttons"); fixed(); press("Интернет тормозит"); await("Подойди к коробочке"); shot("96_slow_near"); press("Готово, я рядом"); await("Стало быстрее!"); shot("96_slow_done")
+        press("Спасибо"); await("Интернет есть"); speeds = mutableListOf(1.0, 1.0); fixed(); press("Интернет тормозит"); await("Подойди к коробочке"); press("Готово, я рядом"); await("Выключим и включим"); press("Не могу"); await("Быстрее пока не стало"); shot("96_slow_bad"); assertTrue(!has("Открыть Яндекс"))
         press("Где вайфай ловит лучше"); assertEquals(WifiActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component!!.className)
     }
 
     /** «Читать всё само»: каждый новый экран один раз, без касаний. */
     @Test fun readsByItself() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
-        Engine.prefs.readAll = true; launch(); Reader.ready = true; await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?")
+        Engine.prefs.readAll = true; launch(); Reader.ready = true; await("Интернет есть"); fixed(); press("Не открывается что-то одно"); await("Что не открывается?")
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); assertTrue(Reader.last, Reader.last.contains("Что не открывается")); shot("97_kind")
     }
 
@@ -441,7 +445,7 @@ class ScreensTest {
     @Test fun continuesAfterReboot() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
         fun boots(n: Int) = android.provider.Settings.Global.putInt(ctx.contentResolver, "boot_count", n)
-        boots(4); launch(); await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?")
+        boots(4); launch(); await("Интернет есть"); fixed(); press("Не открывается что-то одно"); await("Что не открывается?")
         press("Сайт"); await("Загрузим сайт заново"); press("Нет, не открылось"); press("Нет, не открылось"); await("Перезагрузим телефон"); shot("99_reboot")
         boots(5); Engine.load(ctx); launch(); await("С возвращением!"); await("Телефон перезагрузился"); Thread.sleep(700) // прошлая починка успевает заметить, что её остановили
         press("Нет, не открылось"); await("Телефон в порядке"); shot("99_sorry"); press("Написать другу"); press("Открыть сообщение")
@@ -462,7 +466,7 @@ class ScreensTest {
     /** «Шаг назад» отменяет ответ и возвращает прошлый вопрос, а в телефоне второй раз ничего не трогает. */
     @Test fun stepBackCancelsTheAnswer() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
-        launch(); await("Интернет есть"); press("Не открывается что-то одно"); await("Что не открывается?"); shot("98_back")
+        launch(); await("Интернет есть"); fixed(); press("Не открывается что-то одно"); await("Что не открывается?"); shot("98_back")
         press("Сайт"); await("Загрузим сайт заново"); press("Шаг назад"); await("Что не открывается?")
         press("Программа"); await("Закроем и откроем"); press("Готово, дальше"); press("Нет, не открылось"); await("Перезагрузим телефон")
         press("Шаг назад"); await("Закроем и откроем"); assertTrue("вернулись на последний шаг", has("Шаг 2 из 2"))
@@ -485,7 +489,7 @@ class ScreensTest {
     @Test fun readsAloud() {
         Reader.ready = true
         launch(); assertTrue(has("Ничего не сломаешь")); press("Прочитать вслух")
-        assertTrue(Reader.last, Reader.last.startsWith("Вайфай выключен. ") && Reader.last.endsWith("Починить, Интернет тормозит."))
+        assertTrue(Reader.last, Reader.last.startsWith("Вайфай выключен. ") && Reader.last.endsWith("Ниже кнопки: Починить."))
         assertTrue(Reader.reading); assertTrue(has("Хватит читать")); Sounds.last = null
         views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick(); assertNull(Sounds.last)
         Engine.show(Stage.Asking(QUESTIONS[Ask.VPN]!!, Engine.now())); idle(); assertTrue(!Reader.reading && has("Прочитать вслух")); shot("97_say")
@@ -558,7 +562,7 @@ class ScreensTest {
         launch(); Sounds.last = null
         views(c.get().window.decorView).first { it.contentDescription == "Ворон" }.performClick()
         assertEquals(Snd.CROW, Sounds.last?.first)
-        assertEquals("и говорит фразу", 1, views(c.get().window.decorView).filterIsInstance<TextView>().count { it.isShown && it.text.toString() !in listOf("Вайфай выключен", "Починить", "Интернет тормозит", "Подсказки", "Шаг назад") && !it.text.startsWith("Один раз") })
+        assertEquals("и говорит фразу", 1, views(c.get().window.decorView).filterIsInstance<TextView>().count { it.isShown && it.text.toString() !in listOf("Вайфай выключен", "Починить", "Подсказки", "Шаг назад") && !it.text.startsWith("Один раз") })
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
     }
 
@@ -583,14 +587,15 @@ class ScreensTest {
         assertNull("выпуск есть, а APK ещё собирается", Update.parse("""{"tag_name":"v0.2.0","assets":[]}""", "0.1.0"))
     }
 
-    /** С VPN обе кнопки пропадали: теперь они на главном экране при любой сети. */
+    /** На главном только «Починить» и обновление, при любой сети. */
     @Test fun buttonsAreAlwaysThere() {
         Update.fresh = Update.Fresh("9.9.9", "https://github.com/x")
         val wifi = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true)
         for ((i, s) in listOf(Seen(), wifi, wifi.copy(vpnId = "7"), wifi.copy(wifiChecked = false), Seen(airplane = true), Seen(sim = true, mobileConnected = true, mobileChecked = true)).withIndex()) {
-            seen = s; net = { Link.NONE }; launch(); assertTrue("$i: ${texts()}", has("Интернет тормозит") && has("Обновить ворона")); shot("93_$i"); c.pause()
+            seen = s; net = { Link.NONE }; launch(); assertTrue("$i: ${texts()}", has("Починить") && has("Обновить ворона") && !has("тормозит") && !has("что-то одно")); shot("93_$i"); c.pause()
         }
-        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("Он идёт через VPN"); assertTrue(has("Открыть Яндекс") && has("Обновить ворона")); shot("93_vpn"); c.pause()
+        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("Он идёт через VPN"); assertTrue(has("Починить") && has("Обновить ворона")); shot("93_vpn"); fixed(); shot("93_what"); press("Всё хорошо"); await("Интернет есть"); c.pause()
+        assertEquals("Проверяю интернет…", hello(seen, null).title); assertEquals("Сайты не открываются", hello(seen, false).title)
         // итог прошлой починки висит вместо главного экрана: и там кнопка появляется сразу, как только нашли
         Update.fresh = null; Engine.show(Stage.Done(Outcome(true, "Интернет работает!", "Да."), Engine.now())); launch(); assertTrue(!has("Обновить ворона")); Update.fresh = Update.Fresh("9.9.9", "https://github.com/x"); Update.onChange!!(); idle(); press("Обновить ворона"); assertTrue(has("Вышла версия 9.9.9")); press("Потом"); assertTrue(has("Интернет работает!")); Engine.prefs.updateLater = 0; c.pause()
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle()
@@ -638,11 +643,26 @@ class ScreensTest {
 
     @Test fun settingsShowWhatIsTyped() {
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle()
-        assertEquals("пусто, так и сказано", 5, texts(s.get()).count { it.endsWith("\nне вписано") }); assertTrue(texts(s.get()).none { it.contains("Показать пароли") }); shot("30_settings", s.get(), whole = true)
+        assertEquals("пусто, так и сказано", 5, texts(s.get()).count { it.endsWith("\nне вписано") }); assertTrue(texts(s.get()).none { it.contains("Показать пароли") || it.contains("ошибся") }); assertTrue(texts(s.get()).any { it.contains("далёк от айти") }); shot("30_settings", s.get(), whole = true)
         val e = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "HOME")).setup(); idle()
         views(e.get().window.decorView).filterIsInstance<EditText>()[1].setText("01"); views(e.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Запомнить" }.performClick(); idle()
         assertEquals(1, Engine.payment.day); assertTrue(texts(e.get()).any { it.contains("Каждый месяц 1-го числа.") })
         assertTrue(shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm != null)
+    }
+
+    /** Сеть уже хранит телефон: объясняем, а после возвращения проверяем сами. */
+    @Test fun phoneKeepsTheNetwork() {
+        seen = Seen(wifiOn = true, wifiConnected = true); own = false
+        for ((i, name) in listOf("PASS", "SPARE").withIndex()) {
+            own = false; Engine.prefs.wifiName = "Dom"; Engine.prefs.wifiPass = "Pass12345"; Engine.prefs.spareName = "Dva"; Engine.prefs.sparePass = "Word12345"
+            val a = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, name)).setup(); idle()
+            fun see(t: String) { val end = System.currentTimeMillis() + 5_000; while (texts(a.get()).none { it.contains(t) } && System.currentTimeMillis() < end) { Thread.sleep(20); idle() }; assertTrue("$t: ${texts(a.get())}", texts(a.get()).any { it.contains(t) }) }
+            fun tap(t: String) { views(a.get().window.decorView).filterIsInstance<Button>().first { it.text.startsWith(t) }.performClick(); idle() }
+            tap("Запомнить"); see("Остался один шаг"); see(if (i == 0) "Сеть «Dom»" else "Сеть «Dva»"); see(if (i == 0) "Pass12345" else "Word12345"); shot("99_forget$i", a.get(), whole = true)
+            tap("Открыть вайфай"); a.pause(); a.resume(); see("пока ещё в телефоне")
+            tap("Открыть вайфай"); a.pause(); own = true; a.resume(); see("Готово: эту сеть теперь подключу сам"); assertEquals("после запасной возвращаемся на домашнюю", if (i == 0) null else false, joined); shot("99_kept", a.get(), whole = true)
+            own = false; tap("Запомнить"); see("Остался один шаг"); tap("Оставить так"); see("Подключать эту сеть попрошу тебя"); a.pause()
+        }
     }
 
     /** «Мой вайфай»: сигнал меняется на ходу, пароль только по кнопке, без вайфая и без вписанного говорим честно. */

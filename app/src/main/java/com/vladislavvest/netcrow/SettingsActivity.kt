@@ -1,8 +1,6 @@
 package com.vladislavvest.netcrow
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -137,18 +135,19 @@ class SettingsActivity : Activity() {
         col.addView(card("О программе").apply {
             val v = packageManager.getPackageInfo(packageName, 0).versionName
             addView(label(look, 19f).apply { text = "${getString(R.string.app_name)} $v\nVestimo Studio" }, full(4))
+            fun part(s: String, bold: Boolean = false, top: Int = 6) = addView(label(look, 18f, bold).apply { text = s; gravity = Gravity.START }, full(top))
+            part("${getString(R.string.app_name)} помогает, когда пропал интернет. Он для тех, кто далёк от айти и не хочет разбираться в настройках.\n\nКнопка одна: ворон сам ищет причину и чинит, что может, а остальное показывает по шагам.", top = 12)
+            part("Что умеет", true, 14)
+            for (s in listOf(
+                "включает вайфай и подключает к твоей сети", "переходит на запасной вайфай, если в основном нет интернета", "выключает VPN, если дело в нём, но сначала спрашивает",
+                "помогает перезагрузить роутер и подсказывает, что сказать провайдеру", "проверяет, не тормозит ли интернет, и ищет почему", "разбирается, когда не открывается один сайт или программа",
+                "показывает, где дома вайфай ловит лучше", "готовит сообщение тому, кто поможет, а отправляешь его ты", "напоминает про оплату интернета", "читает экран вслух, если в телефоне есть русский голос",
+            )) part("•  $s")
+            part("Бесплатно и без рекламы. Всё, что ты вписал, хранится только в телефоне.", top = 14)
             addView(button(look, "Поддержать автора", false) { link("https://boosty.to/vestimo/donate") }, full(10))
             addView(button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") }, full(8))
-            addView(button(look, "Ворон ошибся", false, ::wrong), full(8))
-            hint("Скопирую записи о проверках и открою наш чат в Телеграме, там их надо вставить. Имён, телефонов и номера договора в записях нет. Старые записи удаляются сами через 30 дней.")
         }, full(20))
         scroll = page(look, col, backBar(look) { finish() })
-    }
-
-    private fun wrong() {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Записи ворона", Engine.report()))
-        Toast.makeText(this, "Записи скопированы, вставь их в чат", Toast.LENGTH_LONG).show()
-        link("https://t.me/vestimo_studio")
     }
 
     private fun link(url: String) = try {

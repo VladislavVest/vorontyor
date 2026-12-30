@@ -382,33 +382,22 @@ class MainActivity : Activity() {
             say("Проверить, заработал ли твой вайфай?", "Я подключал тебя к запасному. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, я сам верну запасной.")
             add("Да, проверить", true) { Engine.main(false) }
             add("Не сейчас", false) { Engine.notNow(); shown = null; draw() }
-            return always()
+            return update()
         }
         val soon = Engine.payment.soon()
         if (soon != null) {
             say(h.title, "${h.body}\n\n$soon платить за домашний интернет.")
-            add("Починить", true) { Engine.repair(h.wifi) }
+            add("Починить", true) { Engine.repair() }
             add("Уже оплатили", false) { Engine.payment.paid(); PayReminder.schedule(this); shown = null; draw() }
-            return always()
+            return update()
         }
-        say(h.title, h.body + if (h.fine) "" else "\n\nНичего не сломаешь, и это бесплатно.")
-        if (h.fine) {
-            add("Открыть Яндекс", true) { yandex() }
-            add(ONE, false) { Engine.one() }
-            // одна кнопка починки, а не две похожие
-            if (Engine.prefs.askMain > 0) add(OWN, false) { Engine.main(true) } else add("Починить", false) { Engine.repair() }
-            return always()
-        }
-        if (h.wifi) add("Починить вайфай", true) { Engine.repair(wifi = true) }
-        add(if (h.wifi) "Проверить интернет" else "Починить", !h.wifi) { Engine.repair() }
-        always()
+        say(h.title, h.body + if (h.fine) "\n\nЧто-то не так? Один раз коротко коснись кнопки «Починить»." else "\n\nНичего не сломаешь, и это бесплатно.")
+        add("Починить", true) { Engine.repair() }
+        update()
     }
 
-    /** Эти кнопки есть на главном экране при любой сети: пропавшую кнопку ищут и не находят. */
-    private fun always() {
-        add(SLOW, false) { Engine.slow() }
-        if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() }
-    }
+    /** На главном одна кнопка «Починить», остальное после проверки. Обновление видно, только когда оно есть. */
+    private fun update() { if (Update.offer(Engine.prefs)) add("Обновить ворона", false) { updatePage() } }
 
     private fun done(o: Outcome) {
         val p = Engine.prefs
@@ -417,18 +406,26 @@ class MainActivity : Activity() {
         val try1 = if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть Яндекс»." else ""
         say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nЯ слежу: появится интернет, сразу скажу.")
 
-        if (o.ok) {
+        // всё проверили, интернет есть: теперь спрашиваем, что мешает
+        val what = o.ok && o.one && !o.tell
+        if (what) {
+            if (o.wifi) add("Починить вайфай", true) { Engine.repair(wifi = true) }
+            add(SLOW, false) { Engine.slow() }
+            add(ONE, false) { Engine.one() }
+            if (p.askMain > 0) add(OWN, false) { Engine.main(true) }
+            add("Всё хорошо", !o.wifi) { Engine.home() }
+            update()
+        } else if (o.ok) {
             // чтобы человек сам убедился; Яндекс открывается и без VPN
             if (!o.still) add("Открыть Яндекс", true) { yandex() }
             add(if (o.still) "Понятно" else "Спасибо", o.still) { Engine.home() }
             if (o.spare == true) add(OWN, false) { Engine.main(true) }
             if (o.one) add(ONE, false) { Engine.one() }
-            if (o.one && !o.tell) add(SLOW, false) { Engine.slow() }
             // медленно и по вайфаю: пусть найдёт место, где ловит лучше
             if (o.still && o.tell && Engine.phone!!.look().wifiConnected) add("Где вайфай ловит лучше", false) { startActivity(Intent(this, WifiActivity::class.java)) }
             if (o.wifi) add("Починить вайфай", false) { Engine.repair(wifi = true) }
             if (o.tell) add(callName(), false) { writeTo(o.sms) }
-            if (Update.offer(p)) add("Обновить ворона", false) { updatePage() }
+            update()
         }
         if (o.isp && p.ispPhone.isNotEmpty()) add("Позвонить провайдеру", !o.ok) { callTo("Звоним провайдеру", p.ispPhone, o.say) }
         if (o.helper && o.sms.isNotEmpty()) {

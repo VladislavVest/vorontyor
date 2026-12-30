@@ -36,9 +36,11 @@ data class Seen(
 enum class Link { FULL, LIMITED, NONE }
 
 /** Что сказать сразу, как открыли приложение. net = проверка сайтов через вайфай или через VPN, null = ещё не знаем. */
-data class Hello(val title: String, val body: String, val wifi: Boolean = false, val fine: Boolean = false)
+data class Hello(val title: String, val body: String, val fine: Boolean = false)
 
+private const val GO1 = "один раз коротко коснись большой кнопки"
 private const val GO = "Один раз коротко коснись большой кнопки"
+private const val LOOKING = "Проверяю интернет…"
 
 fun hello(s: Seen, net: Boolean?): Hello {
     val dead = s.wifiConnected && !s.vpn && net == false
@@ -46,12 +48,13 @@ fun hello(s: Seen, net: Boolean?): Hello {
     val words = s.copy(wifiChecked = !dead && s.wifiChecked).wifiWords
     return when {
         s.vpn && s.anyNetwork && net == true -> Hello("Интернет есть", "Он идёт через VPN, сайты открываются.", fine = true)
-        s.vpn -> Hello("Нет интернета?", (if (mobile) "Сейчас интернет мобильный. $words " else "") + "$GO, и я всё проверю.")
-        mobile -> Hello("Сейчас интернет мобильный", "$words Если ты дома, могу его починить. $GO.", wifi = true)
+        s.vpn && s.anyNetwork && net == null -> Hello(LOOKING, "Это несколько секунд. Ждать не обязательно: $GO1, и я займусь этим всерьёз.")
+        s.vpn -> Hello(if (s.anyNetwork) "Сайты не открываются" else "Нет интернета?", (if (mobile) "Сейчас интернет мобильный. $words " else "") + (if (s.anyNetwork) "Включён VPN, может, дело в нём. " else "") + "$GO, и я всё проверю.")
+        mobile -> Hello("Сейчас интернет мобильный", "$words Если ты дома, могу его починить. $GO.")
         s.airplane -> Hello("Включён режим полёта", "$GO, и я подскажу, что делать.")
         dead -> Hello("Вайфай есть, интернета нет", "$GO, и я найду, что сломалось.")
         s.wifiConnected && net == true -> Hello("Интернет есть", "Вайфай работает, всё в порядке.", fine = true)
-        s.wifiConnected -> Hello("Нет интернета?", "Смотрю, как там вайфай…")
+        s.wifiConnected -> Hello(LOOKING, "Смотрю, есть ли он в вайфае.")
         !s.wifiOn -> Hello("Вайфай выключен", "$GO, и я сам его включу.")
         else -> Hello("Вайфай не подключён", "$GO, и я всё проверю.")
     }

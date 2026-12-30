@@ -894,9 +894,9 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         val s = phone.look()
         val mobile = !s.vpn && s.mobileConnected && !s.wifiChecked
         return Outcome(
-            true, "Интернет работает!",
+            true, "Интернет работает. Что не так?",
             if (mobile) "Он идёт через мобильный. ${s.wifiWords} Если ты дома, могу починить и вайфай."
-            else "Чинить ничего не пришлось, сайты открываются. А если не открывается что-то одно, коснись кнопки ниже, разберёмся.",
+            else "Я проверил, сайты открываются. Если что-то мешает, выбери ниже, и разберёмся.",
             "", helper = false, wifi = mobile, needWifi = mobile, one = true,
         )
     }
