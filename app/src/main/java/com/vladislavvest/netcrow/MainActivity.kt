@@ -603,7 +603,7 @@ class MainActivity : Activity() {
         val panel = Build.VERSION.SDK_INT >= 29
         Engine.awaySince = Engine.now()
         if (what == Open.SAVE_WIFI || what == Open.SAVE_SPARE || what == Open.WIFI_LIST) (Engine.screen as? Stage.Asking)?.q?.id.let { if (it == Ask.SAVE_SPARE || it == Ask.PICK_SPARE) Engine.prefs.sparePass else Engine.prefs.wifiPass }.let { w ->
-            if (w.isNotEmpty()) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Пароль", w).apply {
+            if (!BuildConfig.CLEAN && w.isNotEmpty()) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Пароль", w).apply {
                 // чтобы телефон не показывал пароль во всплывающей подсказке
                 description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             })

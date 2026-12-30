@@ -7,7 +7,7 @@ plugins {
 
 val build = (findProperty("buildNumber") as String?)?.toInt() ?: 1
 val test = findProperty("testBuild") == "true"
-// Пробы для Play Защиты: novpn = без своего VPN, android = под новый Android. Ставятся рядом, обновлений не ищут.
+// Пробы для Play Защиты: novpn = без своего VPN, android = под новый Android, clean = под новый Android и без VPN, установки обновлений и копирования пароля. Ставятся рядом, обновлений не ищут.
 val probe = findProperty("probe") as String? ?: ""
 // Имя предварительное: меняется здесь, больше нигде не написано.
 val appTitle = "Воронтёр"
@@ -19,18 +19,19 @@ android {
         applicationId = "com.vladislavvest.netcrow"
         minSdk = 26
         // Нарочно 28: приложениям с targetSdk 29 и выше Android не даёт включать вайфай.
-        targetSdk = if (probe == "android") 36 else 28
+        targetSdk = if (probe == "android" || probe == "clean") 36 else 28
         versionCode = build
         versionName = (findProperty("versionName") as String? ?: "0.1.0") + if (test) " (тест $build)" else ""
         if (test) applicationIdSuffix = ".test"
         if (probe.isNotEmpty()) { applicationIdSuffix = ".proba.$probe"; versionNameSuffix = " (проба)" }
-        buildConfigField("boolean", "OWN_VPN", "${probe != "novpn"}")
+        buildConfigField("boolean", "OWN_VPN", "${probe != "novpn" && probe != "clean"}")
+        buildConfigField("boolean", "CLEAN", "${probe == "clean"}")
         buildConfigField("boolean", "TEST_BUILD", "$test")
         // день сборки: если часы телефона раньше, они точно сбиты
         buildConfigField("long", "BUILT", "${System.currentTimeMillis() / 86_400_000 * 86_400_000}L")
         // откуда брать обновления; пусто = обновления выключены
         buildConfigField("String", "UPDATE_REPO", if (probe.isEmpty()) "\"VladislavVest/vorontyor\"" else "\"\"")
-        resValue("string", "app_name", when (probe) { "novpn" -> "Проба А"; "android" -> "Проба Б"; else -> appTitle })
+        resValue("string", "app_name", when (probe) { "novpn" -> "Проба А"; "android" -> "Проба Б"; "clean" -> "Проба В"; else -> appTitle })
     }
     signingConfigs {
         create("release") {

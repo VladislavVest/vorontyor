@@ -14,6 +14,9 @@ on:
       probe:
         description: 'Имя выпуска с двумя пробами для Play Защиты, например proba-google-1. Пусто = обычная тестовая сборка'
         default: ''
+      kinds:
+        description: 'Какие пробы: novpn android clean'
+        default: 'novpn android clean'
 
 permissions:
   contents: write
@@ -67,14 +70,15 @@ jobs:
       - name: Пробы
         if: env.KEYSTORE_FILE != '' && inputs.probe != ''
         env:
+          KINDS: ${{ inputs.kinds }}
           KEYSTORE_PASSWORD: ${{ secrets.VORONTYOR_KEYSTORE_PASSWORD }}
         run: |
           mkdir -p dist
-          for P in novpn android; do
+          for P in $KINDS; do
             ./gradlew assembleRelease -Pprobe=$P -PbuildNumber=$N --no-daemon
             cp app/build/outputs/apk/release/app-release.apk "dist/proba-$P.apk"
           done
-          echo "Две пробы для Play Защиты. Не для обычной установки." > proba.md
+          echo "Пробы для Play Защиты. Не для обычной установки." > proba.md
 
       - name: Выложить пробы
         if: env.KEYSTORE_FILE != '' && inputs.probe != ''
