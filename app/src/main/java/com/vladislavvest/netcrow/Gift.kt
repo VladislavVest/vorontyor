@@ -140,7 +140,7 @@ class SendActivity : Activity() {
             edits.clear()
             card().apply {
                 text("Ссылка для мамы", 28f, true, 0)
-                text("Впиши за маму то, что знаешь, остальное оставь пустым. На мамином телефоне уже должен стоять ворон.")
+                text("Впиши за маму то, что знаешь, остальное оставь пустым. На мамином телефоне уже должен стоять ворон ${getString(R.string.app_name)}.")
                 text("Это её настройки, твои собственные не изменятся.")
             }
             val words = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -171,7 +171,7 @@ class SendActivity : Activity() {
 
     /** Отправляет человек сам, в обычном окне телефона. */
     private fun share(g: Gift) = startActivity(
-        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Это настройки для твоего ворона. Коснись ссылки один раз:\n${g.link()}"), "Кому отправить"),
+        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Это настройки для твоего ворона ${getString(R.string.app_name)}. Коснись ссылки один раз:\n${g.link()}"), "Кому отправить"),
     )
 }
 

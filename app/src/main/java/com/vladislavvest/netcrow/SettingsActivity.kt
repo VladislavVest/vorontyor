@@ -124,7 +124,7 @@ class SettingsActivity : Activity() {
                 isChecked = p.plain
                 setOnCheckedChangeListener { _, on -> Sounds.play(Snd.TAP); p.plain = on; rebuild() }
             }, full(8))
-            hint("Простой фон, светлый или тёмный, как у выбранной темы.")
+            hint("Цвета останутся, уйдёт только картинка.")
         }, full(12))
     }
 

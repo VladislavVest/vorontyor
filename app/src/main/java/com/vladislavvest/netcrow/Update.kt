@@ -177,7 +177,7 @@ object Update {
             ?.let { Fresh("тест $it", "$base/test-$it/vorontyor-test-$it.apk") }
         return tags.map { it to it.trimStart('v', 'V', '.') }.filter { newer(it.second, mine.substringBefore(' ')) }
             .maxWithOrNull { a, b -> if (newer(a.second, b.second)) 1 else if (newer(b.second, a.second)) -1 else 0 }
-            ?.let { (tag, v) -> Fresh(v, "$base/$tag/Vorontyor-$v.apk") }
+            ?.let { (tag, v) -> Fresh(v, "$base/$tag/KAR-L-$v.apk") }
     }
 
     private fun text(h: HttpURLConnection): String {

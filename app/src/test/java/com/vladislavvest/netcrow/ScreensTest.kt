@@ -599,7 +599,7 @@ class ScreensTest {
         // запасной путь: лента выпусков без api.github.com
         val feed = listOf("test-9", "test-20", "test-19", "v0.2.0", "v0.10.0", "v0.1.0").joinToString("") { """<entry><link rel="alternate" type="text/html" href="https://github.com/VladislavVest/vorontyor/releases/tag/$it"/></entry>""" }
         assertEquals(Update.Fresh("тест 20", "$u/test-20/vorontyor-test-20.apk"), Update.parseFeed(feed, "0.1.0 (тест 19)", 19)); assertNull(Update.parseFeed(feed, "", 20))
-        assertEquals("обычная тестовых не видит", Update.Fresh("0.10.0", "$u/v0.10.0/Vorontyor-0.10.0.apk"), Update.parseFeed(feed, "0.1.0", null)); assertNull(Update.parseFeed(feed, "0.10.0", null))
+        assertEquals("обычная тестовых не видит", Update.Fresh("0.10.0", "$u/v0.10.0/KAR-L-0.10.0.apk"), Update.parseFeed(feed, "0.1.0", null)); assertNull(Update.parseFeed(feed, "0.10.0", null))
         // один источник висит, другой отвечает; висят все, и всё равно вовремя говорим, что не вышло
         val f = Update.Fresh("тест 20", "x"); val hang = { Thread.sleep(60_000); null }
         val t0 = System.nanoTime(); assertEquals(f, Update.race(listOf(hang, { f }), 5_000).getOrThrow()); assertTrue(Update.race(listOf(hang, hang), 700).isFailure)
@@ -807,12 +807,15 @@ class ScreensTest {
     /** «Без картинки» сразу меняет вид, а на главном экране фон простой. */
     @Test fun plainBackground() {
         fun drift(a: Activity) = views(a.window.decorView).count { it is Drift }
-        for (t in listOf(Theme.DAY, Theme.NIGHT, Theme.FOREST)) {
+        for (t in Theme.entries) {
             Engine.prefs.theme = t; Engine.prefs.plain = false
+            // прозрачность не в счёт: без картинки просвечивать нечему
+            fun tints() = Look.of(ctx, t).let { l -> listOf(l.ink, l.card, l.quiet, l.main).map { it or 0xFF000000.toInt() } to l.dark }
+            val ink = tints()
             val a = settings(SettingsActivity.Shelf.LOOK); assertEquals(1, drift(a.get()))
             shot("87_${t.name}", a.get(), whole = true)
             views(a.get().window.decorView).filterIsInstance<android.widget.CheckBox>().single().performClick(); idle()
-            assertTrue(Engine.prefs.plain); assertEquals(0, drift(a.get())); assertEquals(t, Engine.prefs.theme); shot("88_${t.name}", a.get(), whole = true)
+            assertTrue(Engine.prefs.plain); assertEquals(0, drift(a.get())); assertEquals("цвета темы на месте", ink, tints()); assertEquals(t, Engine.prefs.theme); shot("88_${t.name}", a.get(), whole = true)
             Engine.show(Stage.Home(Engine.now())); launch(); assertEquals(0, drift(c.get()))
         }
         Engine.prefs.plain = false; c.pause().resume(); idle(); assertEquals("вернулись из настроек", 1, drift(c.get()))

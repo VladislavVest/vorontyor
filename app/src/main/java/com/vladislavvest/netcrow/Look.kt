@@ -31,11 +31,13 @@ class Look(val dark: Boolean, val back: Int, val picture: Int, val ink: Int, val
     val main = 0xFFB84E08.toInt()
 
     companion object {
-        /** «Без картинки»: простой фон, светлый или тёмный, смотря какая тема. */
-        fun of(c: Context, t: Theme): Look = paint(c, t).let { if (it.picture != 0 && Prefs(c).plain) (if (it.dark) DARK else LIGHT) else it }
+        /** «Без картинки»: убираем только картинку. Буквы, карточки и кнопки остаются тех же цветов, под ними ровный фон. */
+        fun of(c: Context, t: Theme): Look = paint(c, t).let {
+            if (it.picture == 0 || !Prefs(c).plain) it
+            else Look(it.dark, when (it.air) { Air.NIGHT -> 0xFF0A1428.toInt(); Air.FOREST -> 0xFF19130D.toInt(); else -> 0xFFF1E4CC.toInt() }, 0, it.ink, it.card or SOLID, it.quiet or SOLID, it.glow)
+        }
 
-        private val LIGHT = Look(false, 0xFFF1E4CC.toInt(), 0, 0xFF33261B.toInt(), 0xFFFBF3E3.toInt(), 0xFFDFCDAB.toInt(), 0)
-        private val DARK = Look(true, 0xFF231C17.toInt(), 0, 0xFFF3E4CC.toInt(), 0xFF33291F.toInt(), 0xFF4A3B2D.toInt(), 0xFF8A5A2B.toInt())
+        private const val SOLID = 0xFF000000.toInt()
 
         private fun paint(c: Context, t: Theme): Look = when (t) {
             Theme.AUTO -> paint(
@@ -158,6 +160,9 @@ fun Activity.page(look: Look, content: View, top: View): ScrollView {
     volumeControlStream = AudioManager.STREAM_MUSIC
     window.statusBarColor = look.back
     window.navigationBarColor = look.back
+    // на новом Android полоски с часами и кнопками прозрачные, и под ними виден фон окна: он тоже цвета темы
+    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(look.back))
+    if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     var flags = 0
     if (!look.dark) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     @Suppress("DEPRECATION")

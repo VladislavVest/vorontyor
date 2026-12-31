@@ -1,4 +1,4 @@
-# Все звуки «Воронтёра». Синтез свой, кроме карканья (caw.wav из Crowbox, CC0). python3 bake_sounds.py caw.wav папка_raw
+# Все звуки KAR-L. Синтез свой, кроме карканья (caw.wav из Crowbox, CC0). python3 bake_sounds.py caw.wav папка_raw
 import sys, subprocess, tempfile, os
 import numpy as np
 from scipy.io import wavfile

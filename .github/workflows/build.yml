@@ -42,7 +42,7 @@ jobs:
             fi
             IFS=. read -r A B C <<< "$V"
             echo "ARGS=-PversionName=$V -PbuildNumber=$((10#$A * 10000 + 10#$B * 100 + 10#$C))" >> "$GITHUB_ENV"
-            echo "APK=Vorontyor-$V.apk" >> "$GITHUB_ENV"
+            echo "APK=KAR-L-$V.apk" >> "$GITHUB_ENV"
           else
             # в Crowbox дошли до теста 9, номер должен только расти
             N=$((GITHUB_RUN_NUMBER + 10))
