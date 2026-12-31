@@ -6,6 +6,7 @@ name: Сборка
 on:
   push:
     branches: [main]
+    # метку не ставить на коммит с [skip ci] в описании: GitHub пропустит и сборку выпуска
     tags: ['v*', 'V*']
     paths-ignore: ['**.md', 'LICENSE']
   pull_request:
