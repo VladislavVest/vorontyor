@@ -59,8 +59,8 @@ enum class Pose(
         this(art, lid, top, bottom, 204f, 147f, 128f, 205f, 190f, *wings)
 }
 
-/** Что делает ворон из частей. Каждое действие начинается и кончается спокойной стойкой, кроме фонарика для поиска. */
-enum class Play { IDLE, HAT, TAKE_TORCH, SWEEP, SHOW_TORCH, SHOW_WRENCH }
+/** SWAP: каску за спину, оттуда шляпу, и наоборот. Что делает ворон из частей. Каждое действие начинается и кончается спокойной стойкой, кроме фонарика для поиска. */
+enum class Play { IDLE, HAT, SWAP, TAKE_TORCH, SWEEP, SHOW_TORCH, SHOW_WRENCH }
 
 class Step(val pose: Pose, val ms: Long, val act: Play = Play.IDLE)
 
@@ -71,7 +71,7 @@ private const val SWEEP = 3.9f
 
 /** Что ворон делает на экране: сначала один раз intro, потом loop по кругу. still для телефонов без анимаций. */
 enum class Scene(val still: Pose, val intro: List<Step>, val loop: List<Step>) {
-    HELLO(Pose.DOLL, listOf(Play.IDLE of 500, Play.HAT of 3700), listOf(Play.IDLE of 15_000, Play.HAT of 3700)),
+    HELLO(Pose.DOLL, listOf(Play.IDLE of 500, Play.HAT of 3700), listOf(Play.IDLE of 15_000, Play.HAT of 3700, Play.IDLE of 12_000, Play.SWAP of 4300)),
     SEARCH(Pose.DOLL, listOf(Play.TAKE_TORCH of 900), listOf(Play.SWEEP of (SWEEP * 1000).toInt())),
     FIX(Pose.WIRE, listOf(Pose.WRENCH of 700), listOf(Pose.WIRE of 1200, Pose.SPARK of 1000, Pose.WHOLE of 1300, Pose.WRENCH of 800)),
     SAD(Pose.SHRUG, listOf(Pose.DOWN of 1500), listOf(Pose.SHRUG of 3000, Pose.DOWN of 3500)),
@@ -86,6 +86,7 @@ enum class Scene(val still: Pose, val intro: List<Step>, val loop: List<Step>) {
 /** По нажатию, по очереди. */
 private val TRICKS = listOf(
     listOf(Play.SHOW_TORCH of 4700),
+    listOf(Play.SWAP of 4300),
     listOf(Play.HAT of 3700),
     listOf(Play.SHOW_WRENCH of 2800),
     listOf(Pose.WAVE of 2100),
@@ -101,6 +102,8 @@ class CrowView(context: Context) : View(context) {
     private inner class Part(id: Int, val x: Float, val y: Float) { val pic = load(id) }
 
     private val hat by lazy { Part(R.drawable.part_hat, 47f, 27f) }
+    /** Шляпа вместо каски: у Карла из «Ходячих» была похожая. Рисунок свой, tools/bake_cowboy.js. */
+    private val cowboy by lazy { Part(R.drawable.part_cowboy, 28f, 9f) }
     private val rest by lazy { Part(R.drawable.part_rest, 309f, 259f) }
     private val up by lazy { Part(R.drawable.part_up, 262f, 62f) }
     private val torch by lazy { Part(R.drawable.part_torch, 288f, 162f) }
@@ -131,6 +134,10 @@ class CrowView(context: Context) : View(context) {
     internal var frozen = -1L
     internal var frozenLid = -1f
 
+    /** На голове шляпа, а не каска. Только на главном экране: чинит он в каске. */
+    var hatted = false
+        internal set
+
     var scene: Scene? = null
         private set
     val pose get() = now?.pose
@@ -140,6 +147,7 @@ class CrowView(context: Context) : View(context) {
     fun show(s: Scene) {
         if (scene == s) return
         scene = s
+        hatted = s == Scene.HELLO && animated() && Random.nextInt(5) == 0
         if (animated()) play(s.intro + s.loop, s.intro.size)
         else play(listOf(Step(s.still, Long.MAX_VALUE)), 0)
     }
@@ -150,16 +158,21 @@ class CrowView(context: Context) : View(context) {
         turnTo(list[0].pose)
     }
 
-    /** Погладили: подпрыгнул, а если был без дела, ещё и показал сценку. */
-    fun poke() {
+    /** Погладили: подпрыгнул, а если был без дела, ещё и показал сценку. true = он в шляпе или сейчас её наденет. */
+    fun poke(): Boolean {
         pokeAt = SystemClock.uptimeMillis()
         pokeSide = if (Random.nextBoolean()) 1f else -1f
         val s = scene
         if ((s == Scene.HELLO || s == Scene.JOY) && at >= loopFrom && steps[at].act == Play.IDLE && animated()) {
-            val t = TRICKS[trick++ % TRICKS.size]
+            // в остальных рисунках каска нарисована вместе с вороном: в шляпе их не показываем
+            var t = TRICKS[trick++ % TRICKS.size]
+            while (hatted && t[0].pose != Pose.DOLL || s != Scene.HELLO && t[0].act == Play.SWAP) t = TRICKS[trick++ % TRICKS.size]
+            val puts = t[0].act == Play.SWAP
             play(listOf(Step(s.still, 500)) + t + s.loop, t.size + 1)
+            if (puts) return !hatted
         }
         invalidate()
+        return hatted
     }
 
     /** Для тестов: одна поза без сценки. */
@@ -185,6 +198,7 @@ class CrowView(context: Context) : View(context) {
         val clock = if (frozen >= 0) since + frozen else SystemClock.uptimeMillis()
         val alive = frozen >= 0 || animated()
         if (alive && frozen < 0 && clock - since >= steps[at].ms) {
+            if (steps[at].act == Play.SWAP) hatted = !hatted
             at = if (at + 1 < steps.size) at + 1 else loopFrom
             turnTo(steps[at].pose)
         }
@@ -270,6 +284,9 @@ class CrowView(context: Context) : View(context) {
         val tilt = deg(atan2(by - ay, bx - ax) - atan2(BRIM_Y - 205f, BRIM_X - 62f))
         warp(315f, 264f); val sx = wx; val sy = wy
         var hatX = 0f; var hatY = 0f; var hatTurn = 0f
+        var hatSize = 1f
+        var away = false
+        val worn = if (hatted != (act == Play.SWAP && t > 2.15f)) cowboy else hat
         var shut = lid
         var hand = false
         when (act) {
@@ -294,6 +311,29 @@ class CrowView(context: Context) : View(context) {
                     arm(c, up, 335f, 270f, sx, sy, armTurn, armSize)
                 }
             }
+            Play.SWAP -> {
+                val lift = track(t, .75f, 0f, 1.2f, 1f, 3.1f, 1f, 3.45f, 0f)
+                // вправо от головы, потом вниз за спину, там подмена, и той же дорогой обратно
+                val out = track(t, 1.1f, 0f, 1.6f, 1f, 2.7f, 1f, 3.2f, 0f)
+                val down = track(t, 1.55f, 0f, 2.1f, 1f, 2.2f, 1f, 2.75f, 0f)
+                hatX = lift * 12f + out * 130f - down * 190f
+                hatY = -lift * (if (worn === cowboy) 30f else 48f) + out * 40f + down * 210f
+                hatTurn = lift * 5f + out * 20f + down * 30f
+                hatSize = 1f - .5f * out - .15f * down
+                away = t in 1.6f..2.7f
+                if (t < .2f) arm(c, rest, 318f, 262f, sx - 17f, sy - 5f, ease(t / .2f) * 34f)
+                else if (t > 4.05f) arm(c, rest, 318f, 262f, sx - 17f, sy - 5f, (1 - ease((t - 4.05f) / .25f)) * 34f)
+                else {
+                    val reach = track(t, .2f, 0f, .75f, 1f, 3.5f, 1f, 4.05f, 0f)
+                    val vx = bx + hatX - 4f - sx; val vy = by + hatY - 4f - sy
+                    // через низ справа, чтобы крыло не крутанулось вокруг
+                    val hold = deg(atan2(vy, vx) - atan2(HAND_Y, HAND_X)).let { if (it < -90f) it + 360f else it }
+                    armTurn = 178f + (hold - 178f) * reach
+                    armSize = .55f + (max(hypot(vx, vy) / hypot(HAND_X, HAND_Y), .3f) - .55f) * reach
+                    hand = reach > .93f && !away
+                    arm(c, up, 335f, 270f, sx, sy, armTurn, armSize)
+                }
+            }
             Play.TAKE_TORCH, Play.SWEEP, Play.SHOW_TORCH -> {
                 val wave = { v: Float -> 30f + 24f * (1 - cos(v / SWEEP * 2 * PI.toFloat())) }
                 val turn = when (act) {
@@ -315,12 +355,16 @@ class CrowView(context: Context) : View(context) {
                 else arm(c, wrench, 300f, 268f, sx - 15f, sy + 4f, track(t, .2f, 165f, .7f, 8f, .95f, 30f, 1.2f, 6f, 1.45f, 30f, 1.7f, 10f, 2f, 14f, 2.5f, 165f))
             }
         }
+        fun head() {
+            val save = c.save()
+            c.translate(bx + hatX, by + hatY)
+            c.rotate(tilt + hatTurn); c.scale(hatSize, hatSize)
+            c.drawBitmap(worn.pic, worn.x - BRIM_X, worn.y - BRIM_Y, paint)
+            c.restoreToCount(save)
+        }
+        if (away) head()
         body(c, a, shut)
-        val save = c.save()
-        c.translate(bx + hatX, by + hatY)
-        c.rotate(tilt + hatTurn)
-        c.drawBitmap(hat.pic, hat.x - BRIM_X, hat.y - BRIM_Y, paint)
-        c.restoreToCount(save)
+        if (!away) head()
         if (hand) {
             val k = c.save()
             clip.reset(); clip.addCircle(bx + hatX + 10f, by + hatY + 8f, 30f, Path.Direction.CW)
@@ -378,6 +422,7 @@ class CrowView(context: Context) : View(context) {
             Pose.DOLL -> when (act) {
                 // поклонился с каской в руке, а надев её, чуть присел
                 Play.HAT -> { head += 5f * burst(t, 1.2f, 1.2f); hop = -.12f * burst(t, 2.7f, .5f) }
+                Play.SWAP -> { head += 4f * burst(t, 1.3f, 1.6f); hop = -.12f * burst(t, 3.3f, .5f) }
                 Play.SWEEP, Play.SHOW_TORCH -> head += 2.5f * sin(t / SWEEP * 2 * PI.toFloat())
                 Play.SHOW_WRENCH -> head += 2.5f * burst(t, .6f, 1.4f)
                 else -> {}

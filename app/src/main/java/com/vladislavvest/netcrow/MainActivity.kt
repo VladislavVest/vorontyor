@@ -576,9 +576,8 @@ class MainActivity : Activity() {
         val s = Engine.screen
         if (s !is Stage.Home && s !is Stage.Done) return
         Sounds.play(Snd.CROW)
-        bubble.text = talk.next()
+        bubble.text = talk.next(crow.poke())
         bubble.visibility = View.VISIBLE
-        crow.poke()
     }
 
     private fun time() {

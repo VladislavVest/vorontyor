@@ -89,7 +89,7 @@ class CrowTest {
     /** Каска, фонарик и ключ едут плавно: ни одного скачка за всю сценку, и в конце та же стойка, что в начале. */
     @Test fun dollNeverJumps() {
         val dir = System.getenv("SHOTS")?.let(::File)
-        for ((act, len) in listOf(Play.HAT to 3700L, Play.TAKE_TORCH to 900L, Play.SWEEP to 3900L, Play.SHOW_TORCH to 4700L, Play.SHOW_WRENCH to 2800L)) {
+        for ((act, len) in listOf(Play.HAT to 3700L, Play.SWAP to 4300L, Play.TAKE_TORCH to 900L, Play.SWEEP to 3900L, Play.SHOW_TORCH to 4700L, Play.SHOW_WRENCH to 2800L)) {
             val v = crow(Pose.DOLL, act)
             var before = frame(v, 0); var most = 0.0; var at = 0L
             for (ms in 16L..len step 16) {
@@ -101,6 +101,17 @@ class CrowTest {
             println("$act скачок ${"%.2f".format(most)} на $at мс")
             assertTrue("$act: скачок $most на $at мс", most < 12)
         }
+    }
+
+    /** Шляпа вместо каски: ворон меняет их сам, а чинит всегда в каске. */
+    @Test fun carlHat() {
+        val v = plain(); v.show(Scene.HELLO); v.hatted = false
+        play(v, 5_000); var put = false
+        for (i in 0 until 12) { if (v.poke()) { put = true; break }; play(v, 5_500) }
+        assertTrue("по нажатию рано или поздно надевает", put); play(v, 5_500); assertTrue(v.hatted)
+        repeat(4) { v.poke(); if (v.hatted) assertEquals("в шляпе только рисунок из частей", listOf(Pose.DOLL), play(v, 2_000)) else play(v, 2_000); play(v, 5_000) }
+        v.show(Scene.SEARCH); assertTrue(!v.hatted)
+        val w = plain(); w.show(Scene.SEARCH); w.show(Scene.HELLO); w.hatted = false; play(w, 40_000); assertTrue("и сам, без нажатий", w.hatted)
     }
 
     @Test fun standsStillWithoutAnimations() {

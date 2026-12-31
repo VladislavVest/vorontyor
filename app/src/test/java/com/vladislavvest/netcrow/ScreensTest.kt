@@ -661,7 +661,17 @@ class ScreensTest {
         val t = Talk.from(ctx)
         val first = List(120) { t.next() }
         assertEquals("тёплых 40 на 80 смешных, все разные", 120, first.toSet().size)
+        // после обновления со старой очередью новые шутки не ждут конца старых
+        ctx.getSharedPreferences("crow", 0).edit().putString("talk_fun", "0,1,2").remove("talk_fun_all").commit()
+        assertTrue(List(150) { t.next() }.any { "Карл" in it }); assertTrue(ctx.assets.open("fun.txt").bufferedReader().readLines().count { "Карл" in it || "Клар" in it || "KAR-L" in it } >= 25)
+        repeat(30) { assertTrue("в шляпе шутки про «Карл!»", "Карл!" in t.next(true)) }
         assertEquals(240, (first + List(120) { t.next() }).size)
+    }
+
+    @Test fun hatOnMain() {
+        Engine.phone = object : Phone by fake { override fun canSwitch() = false }; Engine.prefs.theme = Theme.NIGHT
+        seen = Seen(); launch(); val v = views(c.get().window.decorView).filterIsInstance<CrowView>().first { it.isShown }
+        v.hatted = true; v.performClick(); idle(); assertTrue(texts(c.get()).any { "Карл!" in it }); shot("d0_hat")
     }
 
     @Test fun settingsShowWhatIsTyped() {
