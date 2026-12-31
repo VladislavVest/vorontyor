@@ -165,7 +165,7 @@ class SendActivity : Activity() {
             }, full(14))
         }
         @Suppress("DEPRECATION")
-        val scroll = page(look, col, backBar(look) { onBackPressed() })
+        val scroll = page(look, col, backBar(look) { onBackPressed() }, if (g == null) null else done(look, main = false))
         if (bad.isNotEmpty() && gift == null) scroll.post { scroll.fullScroll(android.view.View.FOCUS_DOWN) }
     }
 

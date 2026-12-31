@@ -69,7 +69,8 @@ class SettingsActivity : Activity() {
             Shelf.HELPER -> if (p.self || inside) helper(p) else gate()
             Shelf.UPDATES -> updates(p)
         }
-        scroll = page(look, col, backBar(look) { finish() })
+        // за дверкой своя кнопка «Вернуться», а рядом с «Обновить» вторая оранжевая сбивала бы
+        scroll = page(look, col, backBar(look) { finish() }, if (shelf == Shelf.HELPER && !p.self && !inside) null else done(look, main = shelf != Shelf.UPDATES || Update.fresh == null))
     }
 
     private fun title(t: String, about: String = "") = col.addView(card().apply {
@@ -89,8 +90,10 @@ class SettingsActivity : Activity() {
         shelf("Где вайфай ловит лучше", "Сила сигнала в каждой комнате") { startActivity(Intent(this, WifiActivity::class.java)) }
         shelf("Настройки помощника", "Вайфай, телефоны, провайдер и ссылка для мамы") { go(Shelf.HELPER) }
         if (Update.on) shelf("Обновления", if (Update.fresh == null) "Есть ли новая версия" else "Вышла новая версия") { go(Shelf.UPDATES) }
-        col.addView(button(look, "О программе", false) { startActivity(Intent(this, AboutActivity::class.java)) }, full(24))
-        col.addView(button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") }, full(8))
+        col.addView(pair(listOf(
+            button(look, "О программе", false) { startActivity(Intent(this, AboutActivity::class.java)) },
+            button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") },
+        ).onEach { it.textSize = 17f; it.setPadding(dp(6), dp(8), dp(6), dp(8)) }), full(16))
         col.addView(button(look, "Поддержать автора", false) { link("https://boosty.to/vestimo/donate") }.apply {
             // золотистая, чтобы была заметной, но не спорила с оранжевыми главными кнопками; тёмные буквы читаются на ней в любой теме
             background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000), rounded(GOLD), null)
@@ -108,13 +111,10 @@ class SettingsActivity : Activity() {
     private fun look(p: Prefs) {
         title("Внешний вид")
         col.addView(card().apply {
-            for (t in Theme.entries) addView(
-                button(look, t.title, t == p.theme) {
-                    p.theme = t
-                    rebuild()
-                },
-                full(8),
-            )
+            fun pick(t: Theme) = button(look, t.title, t == p.theme) { Sounds.play(Snd.TAP); p.theme = t; rebuild() }.apply { textSize = 20f; minHeight = dp(60); minimumHeight = dp(60); setPadding(dp(6), dp(8), dp(6), dp(8)) }
+            addView(pick(Theme.AUTO), full(8))
+            // по две в ряд, чтобы всё влезло без прокрутки
+            for (two in (Theme.entries - Theme.AUTO).chunked(2)) addView(pair(two.map(::pick)), full(8))
             addView(android.widget.CheckBox(this@SettingsActivity).apply {
                 text = "Без картинки"
                 textSize = 20f
@@ -211,6 +211,10 @@ class SettingsActivity : Activity() {
         background = rounded(look.card, 20)
         setPadding(dp(16), dp(14), dp(16), dp(16))
         if (head != null) addView(label(look, 22f, true).apply { text = head; gravity = Gravity.START })
+    }
+
+    private fun pair(two: List<android.view.View>) = LinearLayout(this).apply {
+        for ((i, b) in two.withIndex()) addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(8) })
     }
 
     private fun LinearLayout.hint(s: String) = addView(label(look, 17f).apply { text = s; gravity = Gravity.START; alpha = .85f }, full(8))

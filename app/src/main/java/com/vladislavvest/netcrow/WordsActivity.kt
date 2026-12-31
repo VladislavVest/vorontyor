@@ -143,7 +143,7 @@ class WordsActivity : Activity() {
             }
         }
         @Suppress("DEPRECATION")
-        page(look, col, backBar(look) { onBackPressed() })
+        page(look, col, backBar(look) { onBackPressed() }, if (w != null) null else done(look, if (here.isEmpty()) "Готово" else "Вернуться к починке"))
     }
 
     private fun card() = LinearLayout(this).apply {

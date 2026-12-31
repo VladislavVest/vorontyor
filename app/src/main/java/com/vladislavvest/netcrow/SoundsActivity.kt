@@ -62,7 +62,7 @@ class SoundsActivity : Activity() {
             build(again())
         }
         card("Карканье, каждый раз другое", listOf("Каркни"), -1) { Sounds.play(Snd.CROW) }
-        val scroll = page(look, col, backBar(look) { finish() })
+        val scroll = page(look, col, backBar(look) { finish() }, done(look))
         again = { scroll.scrollY }
         scroll.post { scroll.scrollTo(0, scrollTo) }
     }

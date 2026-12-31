@@ -34,6 +34,6 @@ class AboutActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(28))
             addView(card, full(0))
         }
-        page(look, col, backBar(look) { finish() })
+        page(look, col, backBar(look) { finish() }, done(look))
     }
 }

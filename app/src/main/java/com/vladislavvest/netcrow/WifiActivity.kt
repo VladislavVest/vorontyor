@@ -90,6 +90,6 @@ class WifiActivity : Activity() {
             title = label(look, 25f, true).also { addView(it, full(12)) }
             tip = label(look, 19f).also { addView(it, full(6)) }
         }
-        page(look, col, backBar(look) { finish() })
+        page(look, col, backBar(look) { finish() }, done(look))
     }
 }

@@ -154,8 +154,14 @@ fun Context.bar(left: View?, right: View?) = LinearLayout(this).apply {
 fun Activity.backBar(look: Look, right: View? = null, back: () -> Unit) =
     bar(barButton(look, "Шаг назад", R.drawable.ic_back) { Sounds.play(Snd.TAP); back() }, right)
 
-/** Фон темы на весь экран, полоска наверху и прокрутка под ней. */
-fun Activity.page(look: Look, content: View, top: View): ScrollView {
+/** Кнопка внизу экрана, стоит на месте при прокрутке: человек поменял, что хотел, и видит, чем закончить. */
+fun Activity.done(look: Look, word: String = "Готово", main: Boolean = true) = FrameLayout(this).apply {
+    setPadding(dp(16), dp(8), dp(16), dp(10))
+    addView(button(look, word, main) { Sounds.play(Snd.TAP); finish() }.apply { textSize = 22f; minHeight = dp(60); minimumHeight = dp(60) }, MATCH_PARENT, WRAP_CONTENT)
+}
+
+/** Фон темы на весь экран, полоска наверху, прокрутка под ней и, если нужна, кнопка внизу. */
+fun Activity.page(look: Look, content: View, top: View, bottom: View? = null): ScrollView {
     // кнопки громкости сразу крутят наш звук, а не звонок
     volumeControlStream = AudioManager.STREAM_MUSIC
     window.statusBarColor = look.back
@@ -192,6 +198,7 @@ fun Activity.page(look: Look, content: View, top: View): ScrollView {
                 orientation = LinearLayout.VERTICAL
                 addView(top, MATCH_PARENT, WRAP_CONTENT)
                 addView(box, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                if (bottom != null) addView(bottom, MATCH_PARENT, WRAP_CONTENT)
             }, MATCH_PARENT, MATCH_PARENT)
         },
     )

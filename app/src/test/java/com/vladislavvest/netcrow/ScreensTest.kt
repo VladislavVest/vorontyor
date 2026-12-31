@@ -699,6 +699,27 @@ class ScreensTest {
         }
     }
 
+    /** С каждого экрана за шестерёнкой есть чем закончить: «Готово» внизу, видно без прокрутки и при крупном шрифте. */
+    @Test fun everySettingsScreenHasDone() {
+        val p = Engine.prefs
+        fun check(n: String, a: Activity, word: String = "Готово") {
+            idle(); shot("e_$n", a)
+            val b = views(a.window.decorView).filterIsInstance<Button>().filter { it.isShown && it.text.toString() == word }
+            assertEquals("$n: «$word»", 1, b.size)
+            var up = b[0].parent; while (up is View) { assertTrue("$n: «$word» уезжает с прокруткой", up !is android.widget.ScrollView); up = up.parent }
+            val at = IntArray(2).also(b[0]::getLocationInWindow); assertTrue("$n: «$word» за краем", at[1] > 0 && at[1] + b[0].height <= a.window.decorView.height)
+            b[0].performClick(); assertTrue("$n: закрылось", a.isFinishing)
+        }
+        for (big in listOf(1f, 1.3f, 2f)) {
+            org.robolectric.RuntimeEnvironment.setFontScale(big)
+            p.self = false
+            check("helper_$big", helperShelf().get())
+            for (s in listOf(SettingsActivity.Shelf.ALL, SettingsActivity.Shelf.LOOK, SettingsActivity.Shelf.UPDATES)) check("${s}_$big", settings(s).get())
+            for (c in listOf(SoundsActivity::class.java, WifiActivity::class.java, AboutActivity::class.java, WordsActivity::class.java)) check("${c.simpleName}_$big", Robolectric.buildActivity(c).setup().get())
+        }
+        org.robolectric.RuntimeEnvironment.setFontScale(1f)
+    }
+
     /** В настройках одна кнопка «О программе», а весь рассказ на своём экране. «Поддержать автора» видно в любой теме. */
     @Test fun aboutHasItsOwnScreen() {
         for (t in Theme.entries) for (plain in listOf(false, true)) {
