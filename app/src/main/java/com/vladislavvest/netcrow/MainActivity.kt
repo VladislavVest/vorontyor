@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Engine.awaySince = 0
+        selfDone = false; brokenAt = 0
         Notes.clear(this)
         if (Engine.prefs.let { it.theme to it.plain } != shownTheme) build()
         shown = null
@@ -307,6 +308,20 @@ class MainActivity : Activity() {
         hints.visibility = if (s is Stage.Work) View.INVISIBLE else View.VISIBLE
     }
 
+    /** Мамина копия: открыли ворона, а интернета нет, значит, чинить уже пора. Один раз за открытие, чтобы не ходить по кругу. */
+    private var selfDone = false
+    private var brokenAt = 0L
+    private fun byItself(s: Seen): Boolean {
+        if (offeredNear) { selfDone = true; Engine.near(); return true }
+        // мобильный работает, а вайфай выключен: может, человек на улице, решает он
+        val broken = !s.anyNetwork || wifiNet == false && !s.mobileChecked
+        if (!broken) brokenAt = 0
+        else if (brokenAt == 0L) brokenAt = Engine.now()
+        // телефон мог как раз подключаться сам
+        else if (Engine.now() - brokenAt >= 5_000) { selfDone = true; Engine.repair(); return true }
+        return false
+    }
+
     private var turnedAt = 0L
     private var offeredNear = false
     private var nearShown = false
@@ -343,6 +358,7 @@ class MainActivity : Activity() {
         val s = phone.look()
         if (s != lastSeen) { if (s.wifiConnected != lastSeen?.wifiConnected || s.vpn != lastSeen?.vpn) wifiNet = null; lastSeen = s; askAt = 0 }
         if (!aside && (hello(s, wifiNet, Engine.phone!!.canSwitch()) != greeting || Engine.askMain() != offered || (greeting?.fine == true && Engine.far()) != offeredNear)) { shown = null; draw() }
+        if (Mode.auto && !aside && !selfDone && byItself(s)) return
         if (asking || !(if (s.vpn) s.anyNetwork else s.wifiConnected) || Engine.now() < askAt) return
         asking = true
         thread(name = "wifi") {

@@ -12,6 +12,9 @@ val test = findProperty("testBuild") == "true"
 val probe = findProperty("probe") as String? ?: ""
 // Имя придумал vlad 31.12 (Карл и «кар»), раньше был «Воронтёр». Репозиторий, пакет и адрес ссылки остались прежними, иначе сломаются обновления. Меняется здесь, больше нигде не написано.
 val appTitle = "KAR-L"
+// Копия для мамы, просил vlad 31.12: старый targetSdk, поэтому вайфай ворон включает и переключает сам, а сломанный VPN выключает без вопроса (Mode.auto).
+// Личная: ставится руками рядом с обычной, обновлений не ищет, в выпуски не идёт.
+val mama = findProperty("mama") == "true"
 
 android {
     namespace = "com.vladislavvest.netcrow"
@@ -21,13 +24,15 @@ android {
         minSdk = 26
         // 36: на сборки с targetSdk 28 Play Защита пишет «Вредоносное приложение». Цена: Android 10 и новее не даёт программе самой включать вайфай, это делает человек (Phone.canSwitch).
         // Прежний вариант: -PoldTarget=true, код под него весь на месте.
-        targetSdk = if (probe == "novpn" || findProperty("oldTarget") == "true") 28 else 36
+        targetSdk = if (probe == "novpn" || mama || findProperty("oldTarget") == "true") 28 else 36
         versionCode = build
         versionName = (findProperty("versionName") as String? ?: "0.1.1") + if (test) " (тест $build)" else ""
         if (test) applicationIdSuffix = ".test"
+        if (mama) { applicationIdSuffix = ".mama"; versionNameSuffix = " для мамы" }
+        buildConfigField("boolean", "MAMA", "$mama")
         if (probe.isNotEmpty()) { applicationIdSuffix = ".proba.$probe"; versionNameSuffix = " (проба)" }
         buildConfigField("boolean", "OWN_VPN", "${probe !in listOf("novpn", "novpn36", "clean")}")
-        buildConfigField("boolean", "CAN_UPDATE", "${probe !in listOf("noupdate", "clean")}")
+        buildConfigField("boolean", "CAN_UPDATE", "${!mama && probe !in listOf("noupdate", "clean")}")
         buildConfigField("boolean", "CAN_COPY", "${probe !in listOf("nocopy", "clean")}")
         buildConfigField("boolean", "TEST_BUILD", "$test")
         // день сборки: если часы телефона раньше, они точно сбиты
@@ -37,7 +42,7 @@ android {
         manifestPlaceholders["linkPath"] = linkPath
         buildConfigField("String", "LINK", "\"https://vladislavvest.github.io$linkPath\"")
         // откуда брать обновления; пусто = обновления выключены
-        buildConfigField("String", "UPDATE_REPO", if (probe.isEmpty()) "\"VladislavVest/vorontyor\"" else "\"\"")
+        buildConfigField("String", "UPDATE_REPO", if (probe.isEmpty() && !mama) "\"VladislavVest/vorontyor\"" else "\"\"")
         resValue("string", "app_name", when (probe) { "novpn" -> "Проба А"; "android" -> "Проба Б"; "clean" -> "Проба В"; "novpn36" -> "Проба Г"; "noupdate" -> "Проба Д"; "nocopy" -> "Проба Е"; else -> appTitle })
     }
     signingConfigs {

@@ -92,7 +92,7 @@ interface Face {
  * Как только интернет заработал, дальше ворон не лезет.
  * Сначала то, что ворон может сам, потом вопросы человеку, роутер почти в конце.
  */
-class Doctor(private val phone: Phone, private val face: Face, private val bill: Bill) {
+class Doctor(private val phone: Phone, private val face: Face, private val bill: Bill, private val auto: Boolean = Mode.auto) {
     private val notes = ArrayList<String>()
     private var wifiTouched = false
     private var vpnAsked = false
@@ -195,7 +195,10 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         wifiOnly = true; spareTried = true
         val ok = phone.join()
         // уже на своём и просто далеко от коробочки: сюда же, и совет тот же
-        if (if (ok) !moved(s, 25_000) else !choose(false)) return if (check(5_000).link == Link.NONE) run() else Outcome(
+        val on = if (ok) moved(s, 25_000) else choose(false)
+        // свой не ловится, а прежний ради него погасили: возвращаем
+        if (ok && !on && !phone.look().wifiConnected) { phone.join(true); waitFor(25_000) { phone.look().wifiConnected } }
+        if (!on) return if (check(5_000).link == Link.NONE) run() else Outcome(
             true, "Ничего страшного", "Интернет есть, пользоваться можно.\n\nХочешь, чтобы вайфай ловил лучше? Подойди ближе к коробочке с рожками.", helper = false, still = true,
         )
         face.work(Pic.WAIT, "Подключился!", "Проверяю интернет.", 25_000)
@@ -589,7 +592,8 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         // без самой сети толку от отключения VPN нет, вернёмся к нему, когда сеть появится
         if (vpnAsked || !s.vpn || !s.anyNetwork) return null
         vpnAsked = true
-        val a = face.ask(
+        // медленный, но живой VPN не трогаем без спроса и в маминой копии
+        val a = if (auto && !slow) Act.YES.also { face.note("VPN не пускает: выключаю сам, такая сборка") } else face.ask(
             Question(
                 Ask.VPN, Pic.ASK, if (s.vpnToBlame && !slow) "Интернет есть, сломался VPN" else "Можно выключить VPN?",
                 (if (slow) "С ним интернет очень медленный. " else if (s.vpnToBlame) "Похоже, VPN не отвечает и никуда не пускает. Выключить его? "

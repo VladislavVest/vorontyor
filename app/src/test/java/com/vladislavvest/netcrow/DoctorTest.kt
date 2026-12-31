@@ -423,6 +423,17 @@ class DoctorTest {
         d.go().let { (o, _) -> assertTrue(o.ok && o.spare == true && d.on && o.body.startsWith("Я вернул")) }
     }
 
+    /** Мамина копия: сломанный VPN выключает без вопроса и говорит об этом, медленный без спроса не трогает. */
+    @Test fun mamaCopyDoesItItself() {
+        val a = World(home.copy(vpnId = "7")) { full(!s.vpn) }
+        Doctor(a, a, a, auto = true).run().let { assertTrue(it.ok && it.body.contains("я его выключил")) }; assertTrue(a.asked.isEmpty() && !a.s.vpn)
+        val b = World(home.copy(vpnId = "7")) { Link.FULL }.apply { slow = true }.on(Ask.VPN) { Act.NO }
+        assertTrue(Doctor(b, b, b, auto = true).run().ok); assertEquals(listOf(Ask.VPN), b.asked); assertTrue(b.s.vpn)
+        // пошли на свой, а его здесь нет: возвращает прежний и чинить не бросается
+        val c = two(null, home) { on = true; s = home.copy(wifiId = "50"); dbm = -80 }
+        Doctor(c, c, c, auto = true).near().let { assertTrue(it.ok && it.title == "Ничего страшного") }; assertTrue(c.on && c.s.wifiConnected && c.asked.isEmpty())
+    }
+
     @Test fun weakDoesNotBlink() {
         val w = Weak()
         assertFalse(w.feel(-80, 0)); assertFalse(w.feel(-80, 2_000)); assertTrue(w.feel(-75, 3_000)); assertTrue("чуть лучше, но ещё слабо", w.feel(-68, 4_000))
@@ -567,7 +578,7 @@ class DoctorTest {
                 }
             }
             val before = w.s.wifiOn
-            val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w).let { d -> w.dbm = listOf(null, -80, -50)[r.nextInt(3)]; if (b()) d.near() else d.main(b()) }.also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one, slow = slow) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
+            val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w, auto = b()).let { d -> w.dbm = listOf(null, -80, -50)[r.nextInt(3)]; if (b()) d.near() else d.main(b()) }.also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one, slow = slow) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
             if (o.isp) assertTrue(Ask.ROUTER in w.asked)
             // сами выключили вайфай и не вернули: только если мобильный от этого заработал
             if (before && !w.s.wifiOn && w.wifiAllowed && w.canSwitch) assertTrue(o.body.contains("Вайфай я пока выключил"))

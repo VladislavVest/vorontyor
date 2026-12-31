@@ -68,6 +68,9 @@ data class Speed(val mbit: Double?, val why: String = "")
 
 enum class Consent { YES, NO, REFUSED_BY_PHONE }
 
+/** Копия для мамы: ворон всё, что может, делает сам и без вопросов, а потом рассказывает. */
+object Mode { var auto = BuildConfig.MAMA }
+
 /** Слабее этого вайфай еле тянет: примерно две палочки из четырёх. */
 const val WEAK_DBM = -70
 

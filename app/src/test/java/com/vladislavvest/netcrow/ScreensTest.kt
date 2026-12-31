@@ -382,6 +382,20 @@ class ScreensTest {
         press("Всё хорошо".takeIf { has(it) } ?: "Спасибо"); if (has("Не сейчас")) press("Не сейчас"); calm(4); assertTrue(!has(ask))
     }
 
+    /** Мамина копия: открыла ворона без интернета, и он чинит сам, без касаний. Обычный ждёт. */
+    @Test fun mamaCopyStartsItself() {
+        seen = Seen(); net = { full(seen.wifiConnected) }
+        launch(); repeat(40) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); idle() }; assertTrue("обычный ждёт касания", has("Починить"))
+        Mode.auto = true
+        try {
+            c.pause(); launch(); await("Готово! Интернет работает", 40)
+            c.pause(); Engine.home(); seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); known = true; dbm = -80
+            Engine.prefs.wifiName = "Dom"; Engine.prefs.spareName = "Dva"; launch(); joined = null
+            val end = System.currentTimeMillis() + 40_000; while (joined == null && System.currentTimeMillis() < end) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); idle(); Thread.sleep(20) }
+            assertEquals(false, joined)
+        } finally { Mode.auto = false }
+    }
+
     @Test fun spareResultAndNote() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiId = "1"); known = true; net = { full(joined == true) }
         launch(); await("интернета нет"); press("Починить"); await("Смотрю"); c.pause()
