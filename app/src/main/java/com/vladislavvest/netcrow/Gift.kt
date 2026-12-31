@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputType
 import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -143,18 +142,16 @@ class SendActivity : Activity() {
                 text("Впиши за маму то, что знаешь, остальное оставь пустым. На мамином телефоне уже должен стоять ворон ${getString(R.string.app_name)}.")
                 text("Это её настройки, твои собственные не изменятся.")
             }
-            val words = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            val exact = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            fun part(head: String, vararg f: Triple<String, Pair<String, String>, Int>) = card().apply {
+            fun part(head: String, vararg f: Triple<String, Pair<String, String>, Kind>) = card().apply {
                 text(head, 23f, true, 0)
-                for ((k, v, t) in f) { text(v.first, 18f); edits[k] = input(look, v.first, v.second, t).also { addView(it, full(4)) } }
+                for ((k, v, t) in f) edits[k] = field(look, v.first, v.second, t)
             }
-            part("Кому маме звонить", Triple("h", "Введите имя" to d.helper, words), Triple("hp", "Телефон (например, 8 900 000-00-00)" to d.helperPhone, InputType.TYPE_CLASS_PHONE))
-            part("Мамин вайфай", Triple("w", "Название сети, точь-в-точь" to d.wifi, exact), Triple("wp", "Пароль" to d.wifiPass, exact))
-            part("Запасной вайфай, если есть", Triple("s", "Название сети, точь-в-точь" to d.spare, exact), Triple("sp", "Пароль" to d.sparePass, exact))
+            part("Кому маме звонить", Triple("h", "Введите имя" to d.helper, Kind.NAME), Triple("hp", "Телефон (например, 8 900 000-00-00)" to d.helperPhone, Kind.PHONE))
+            part("Мамин вайфай", Triple("w", "Название сети, точь-в-точь" to d.wifi, Kind.WIFI), Triple("wp", "Пароль" to d.wifiPass, Kind.PASS))
+            part("Запасной вайфай, если есть", Triple("s", "Название сети, точь-в-точь" to d.spare, Kind.WIFI), Triple("sp", "Пароль" to d.sparePass, Kind.PASS))
             part(
-                "Мамин провайдер", Triple("i", "Телефон провайдера" to d.isp, InputType.TYPE_CLASS_PHONE), Triple("d", "Какого числа платить (например, 5)" to (if (d.day > 0) "${d.day}" else ""), InputType.TYPE_CLASS_NUMBER),
-                Triple("c", "Номер договора" to d.contract, InputType.TYPE_CLASS_TEXT),
+                "Мамин провайдер", Triple("i", "Телефон провайдера" to d.isp, Kind.PHONE), Triple("d", "Какого числа платить (например, 5)" to (if (d.day > 0) "${d.day}" else ""), Kind.DAY),
+                Triple("c", "Номер договора" to d.contract, Kind.CONTRACT),
             )
             if (bad.isNotEmpty()) card().text(bad, 20f, true, 0)
             col.addView(button(look, "Сделать ссылку", true) {

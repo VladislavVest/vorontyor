@@ -38,6 +38,10 @@ class PaymentTest {
         assertEquals("второй раз за месяц не напоминаем", LocalDateTime.of(2027, 2, 9, 11, 0), PayReminder.moment(pay, now.atTime(11, 1)))
         now = LocalDate.of(2027, 1, 6); pay.paid()
         assertEquals(LocalDateTime.of(2027, 2, 9, 11, 0), PayReminder.moment(pay, now.atTime(11, 1)))
+        // 31-е в феврале это последний день, и в високосный год тоже
+        pay.day = 31; now = LocalDate.of(2027, 2, 10); assertEquals(LocalDateTime.of(2027, 2, 27, 11, 0), PayReminder.moment(pay, now.atTime(9, 0)))
+        now = LocalDate.of(2028, 2, 10); assertEquals(LocalDateTime.of(2028, 2, 28, 11, 0), PayReminder.moment(pay, now.atTime(9, 0)))
+        now = LocalDate.of(2027, 4, 29); assertEquals("уже после 11 утра, значит, к 31 мая", LocalDateTime.of(2027, 5, 30, 11, 0), PayReminder.moment(pay, now.atTime(12, 0)))
         pay.day = 0
         assertEquals(null, PayReminder.moment(pay, now.atTime(11, 1)))
     }

@@ -11,7 +11,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
@@ -56,7 +55,7 @@ object Setup {
 
 /** Знакомство и настройка по шагам, руками того, кто понимает: все окна с вопросами появляются здесь, а не посреди починки. */
 class PrepareActivity : Activity() {
-    private class Field(val name: String, val value: String, val type: Int)
+    private class Field(val name: String, val value: String, val kind: Kind)
     /** why = зачем это нужно, одной фразой; how = что сделать. */
     private class Part(val item: Setup.Item, val why: String, val how: String, val button: String, val fields: () -> List<Field> = { emptyList() }, val go: () -> Unit)
 
@@ -81,7 +80,6 @@ class PrepareActivity : Activity() {
 
     private fun part(i: Setup.Item): Part {
         val p = Engine.prefs
-        val plain = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         return when (i) {
             Setup.Item.WIFI -> Part(i, "Чтобы я сам включал вайфай и перезапускал его, когда он завис.", "Сейчас я на пару секунд выключу вайфай и включу обратно. Если телефон спросит, выбери «Разрешить» или «Всегда».", "Проверить вайфай", go = ::wifi)
             Setup.Item.VPN -> Part(
@@ -93,18 +91,18 @@ class PrepareActivity : Activity() {
             Setup.Item.START -> Part(i, "Чтобы напоминания приходили: без этого Xiaomi, Redmi и POCO их не пускают.", "Найди в списке «${getString(R.string.app_name)}» и включи ползунок.", "Открыть автозапуск", go = ::autostart)
             Setup.Item.PASS -> Part(
                 i, "Чтобы вернуть телефон на домашний вайфай, если он отключится. Пароль тогда вспоминать не придётся.", "Впиши название сети и пароль точь-в-точь, большие и маленькие буквы важны. Они хранятся только в этом телефоне.",
-                "Запомнить", { listOf(Field("Название сети", p.wifiName, plain), Field("Пароль", p.wifiPass, plain)) },
+                "Запомнить", { listOf(Field("Название сети", p.wifiName, Kind.WIFI), Field("Пароль", p.wifiPass, Kind.PASS)) },
             ) { wifiPass(false) }
             Setup.Item.SPARE -> Part(
                 i, "Чтобы перейти на вторую сеть, когда в первой нет интернета. Потом спрошу, не вернуться ли.", "Если дома ловится ещё одна твоя сеть, впиши и её. Второй сети нет? Просто пропусти.",
-                "Запомнить", { listOf(Field("Название сети", p.spareName, plain), Field("Пароль", p.sparePass, plain)) },
+                "Запомнить", { listOf(Field("Название сети", p.spareName, Kind.WIFI), Field("Пароль", p.sparePass, Kind.PASS)) },
             ) { wifiPass(true) }
             Setup.Item.FRIEND -> Part(
                 i, "Чтобы, если я не справлюсь, осталось коснуться «Написать другу» или «Позвонить другу».", "Сам я ничего не отправляю, только готовлю сообщение и набираю номер.",
                 "Запомнить", {
                     listOf(
-                        Field("Введите имя", p.helper, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS),
-                        Field("Телефон (например, 8 900 000-00-00)", p.helperPhone, InputType.TYPE_CLASS_PHONE),
+                        Field("Введите имя", p.helper, Kind.NAME),
+                        Field("Телефон (например, 8 900 000-00-00)", p.helperPhone, Kind.PHONE),
                     )
                 }, ::friend,
             )
@@ -112,9 +110,9 @@ class PrepareActivity : Activity() {
                 i, "Чтобы напомнить про оплату накануне и помочь позвонить провайдеру.", "Всё это есть в квитанции или в договоре. Чего не знаешь, оставь пустым.",
                 "Запомнить", {
                     listOf(
-                        Field("Телефон провайдера", p.ispPhone, InputType.TYPE_CLASS_PHONE),
-                        Field("Какого числа платить (например, 5)", Engine.payment.day.takeIf { it > 0 }?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER),
-                        Field("Номер договора", p.contract, InputType.TYPE_CLASS_TEXT),
+                        Field("Телефон провайдера", p.ispPhone, Kind.PHONE),
+                        Field("Какого числа платить (например, 5)", Engine.payment.day.takeIf { it > 0 }?.toString().orEmpty(), Kind.DAY),
+                        Field("Номер договора", p.contract, Kind.CONTRACT),
                     )
                 }, ::home,
             )
@@ -217,10 +215,7 @@ class PrepareActivity : Activity() {
             text(part.item.title, 28f, true, 2)
             text(part.why, 21f, true)
             text(part.how)
-            for (f in part.fields()) {
-                text(f.name, 18f)
-                edits += input(look, f.name, f.value, f.type).also { card.addView(it, full(4)) }
-            }
+            for (f in part.fields()) edits += card.field(look, f.name, f.value, f.kind)
             if (said.isNotEmpty()) text(if (busy) said else (if (good) "Готово: " else "Пока нет: ") + said, 20f, true, 12)
             add(part.button, !good, part.go)
             if (only != null) add(if (good) "Готово" else "Не менять", good, ::finish)

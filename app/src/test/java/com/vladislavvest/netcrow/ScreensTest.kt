@@ -489,7 +489,7 @@ class ScreensTest {
         title("Запасной вайфай"); type("Dva", "Word12345"); shot("95_spare", a.get(), whole = true); tap("Запомнить")
         until(a.get(), "Готово: запомнил"); assertEquals("Dva", Engine.prefs.spareName); Engine.note("сеть Dva, Word12345"); assertTrue(Engine.report().let { "Word12345" !in it && "Dva" !in it }); tap("Дальше")
         title("Кого звать на помощь"); type("Ира", ""); tap("Запомнить"); assertTrue(texts(a.get()).any { it.startsWith("Пока нет: впиши телефон") }); type("Ира", "+70000000000"); shot("95_friend", a.get(), whole = true); tap("Запомнить"); tap("Дальше")
-        title("Домашний интернет"); type("88000000000", "45"); tap("Запомнить"); assertTrue(texts(a.get()).any { it.contains("от 1 до 31") }); type("88000000000", "5", "12345"); tap("Запомнить"); shot("95_home", a.get(), whole = true); assertEquals(5, Engine.payment.day); tap("Дальше")
+        title("Домашний интернет"); type("88000000000", "0"); tap("Запомнить"); assertTrue(texts(a.get()).any { it.contains("от 1 до 31") }); type("88000000000", "5", "12345"); tap("Запомнить"); shot("95_home", a.get(), whole = true); assertEquals(5, Engine.payment.day); tap("Дальше")
         title("Ворон на первом экране"); shot("95_icon", a.get()); tap("Пропустить")
         title("Готово! Отдавай телефон"); title("Вайфай: готово"); title("Обновления: пропущено"); title("Ворон на первом экране: пропущено"); shot("96_ready", a.get(), whole = true)
         tap("К ворону"); assertTrue(a.get().isFinishing)
@@ -733,6 +733,30 @@ class ScreensTest {
         views(e.get().window.decorView).filterIsInstance<EditText>()[1].setText("01"); views(e.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Запомнить" }.performClick(); idle()
         assertEquals(1, Engine.payment.day); assertTrue(texts(e.get()).any { it.contains("Каждый месяц 1-го числа.") })
         assertTrue(shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm != null)
+    }
+
+    /** Набираем по знаку, как пальцем: ерунда не вводится, ответ сразу под полем, настоящее проходит целиком. */
+    @Test fun fieldsAnswerAtOnce() {
+        val a = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "HOME")).setup().also { idle() }.get()
+        val (tel, day, deal) = views(a.window.decorView).filterIsInstance<EditText>()
+        fun slow(e: EditText, s: String): String { e.text.clear(); for (c in s) e.append(c.toString()); idle(); return e.text.toString() }
+        fun paste(e: EditText, s: String): String { e.text.clear(); e.append(s); idle(); return e.text.toString() }
+        fun see(s: String) = assertTrue("$s: ${texts(a)}", texts(a).any { it == s })
+        assertEquals("5", slow(day, "555555")); see("Такого числа не бывает, только от 1 до 31. Оставил 5-е."); shot("e0_day_bad", a, whole = true)
+        assertEquals("1", slow(day, "1")); see("Ага! Каждый месяц 1-го числа."); shot("e1_day", a, whole = true)
+        assertEquals("01", slow(day, "01")); see("Ага! Каждый месяц 1-го числа.")
+        assertEquals("31", slow(day, "31")); see("Ага! Каждый месяц 31-го числа, в коротком месяце в последний день.")
+        assertEquals("3", slow(day, "32")); assertEquals("0", slow(day, "00")); assertEquals("", paste(day, "555555")); see("Такого числа не бывает, только от 1 до 31.")
+        for (d in 1..31) assertEquals("$d", slow(day, "$d"))
+        day.text.clear(); idle(); assertTrue(texts(a).none { "числа" in it && "Ага" in it || "не бывает" in it })
+        assertEquals("8 (800) 000-00-00", slow(tel, "8 (800) 000-00-00")); see("Ага, все 11 цифр на месте.")
+        assertEquals("+7 900 000-00-00", paste(tel, "тел.: +7 900 000-00-00, 8 900 111-11-11")); see("Здесь нужен один номер, остальное убрал.")
+        assertEquals("0611", slow(tel, "0611")); assertEquals("8", slow(tel, "8абв")); assertEquals(15, slow(tel, "9".repeat(40)).length)
+        slow(tel, "89000"); see("Пока цифр: 5. Обычно их 11."); slow(tel, "9000000000"); see("Похоже, в начале не хватает 8."); slow(tel, "79000000000"); see("Поставь в начале + или замени 7 на 8.")
+        assertEquals("А-12/345 №7", slow(deal, "А-12/345 №7"))
+        assertEquals("чужое не режем", "Дом у моря_-é", Kind.WIFI.let("Дом у моря_-é", "", "").text); assertEquals(16, Kind.WIFI.let("я".repeat(40), "", "").text.length)
+        assertEquals("Pass 12\"#", Kind.PASS.let("Pass 12\"#", "", "").text); assertEquals("", Kind.PASS.say("Pass 12\"#")); assertTrue("русские" in Kind.PASS.say("Пароль12")); assertTrue("не меньше 8" in Kind.PASS.say("1234"))
+        assertEquals("", Kind.NAME.say("Ира")); assertTrue("нужно имя" in Kind.NAME.say("89000000000"))
     }
 
     /** Новый Android: сам ворон вайфай не трогает, кнопка открывает окно вайфая, а дальше он всё видит сам. */
