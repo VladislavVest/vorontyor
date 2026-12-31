@@ -52,6 +52,8 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     var on = false
     var mainNet: Seen? = null
     var spareNet: Seen? = null
+    var dbm: Int? = null
+    override fun signal() = if (s.wifiConnected) dbm else null
     override fun homeWifi(spare: Boolean) = if (spare) this.spare else saved
     override fun join(spare: Boolean): Boolean {
         calls += if (spare) "join spare" else "join"
@@ -399,6 +401,35 @@ class DoctorTest {
         assertTrue(go(e, false).let { it.ok && it.spare == true })
     }
 
+    /** Пришли от мамы домой, а телефон сидит на её вайфае с двумя палочками. Программе самой переключать нельзя, выбирает человек. */
+    @Test fun leavesWeakWifi() {
+        fun w(vpn: String = "", net: World.() -> Link = { full(s.wifiConnected) }) = World(home.copy(wifiId = "50", vpnId = vpn), net = net).apply { canSwitch = false; canSave = true; saved = "Dom" to "Pass12345"; spare = "Dva" to "Word12345"; dbm = -78 }
+        fun World.go() = Doctor(this, this, this).let { d -> d.near() to d.rest }
+        for (vpn in listOf("", "7")) {
+            val a = w(vpn).on(Ask.NEAR) { s = s.copy(wifiId = "51"); dbm = -45; Act.AUTO }
+            a.go().let { (o, rest) -> assertEquals("Готово! Ты на своём вайфае", o.title); assertEquals(false, o.spare); assertEquals(0, rest) }
+            assertEquals("VPN не трогали", vpn, a.s.vpnId); assertEquals(listOf(Ask.NEAR), a.asked)
+        }
+        w().on(Ask.NEAR) { Act.YES }.go().let { (o, rest) -> assertTrue(o.ok && o.still && o.title.contains("уже на своём")); assertEquals(168, rest) }
+        w().on(Ask.NEAR) { Act.NO }.go().let { (o, rest) -> assertEquals("Остались на прежнем вайфае", o.title); assertEquals(20, rest) }
+        w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); Act.AUTO }.go().let { (o, _) -> assertTrue(o.body.contains("и сейчас ловит слабо") && o.spare == null) }
+        // в своём интернета нет: возвращаемся
+        val b = w { full(s.wifiId != "51") }.on(Ask.NEAR) { s = s.copy(wifiId = "51", wifiChecked = false); Act.AUTO }.on(Ask.PICK_SPARE) { s = s.copy(wifiId = "52", wifiChecked = true); Act.AUTO }
+        b.go().let { (o, _) -> assertTrue(o.ok && o.spare == true && o.body.startsWith("Мы вернули")) }
+        assertEquals(listOf(Ask.NEAR, Ask.PICK_SPARE), b.asked)
+        // старый Android: переключает сам
+        val c = two(home, home) { on = true; s = home.copy(wifiId = "50") }.apply { dbm = -40 }
+        c.go().let { (o, _) -> assertTrue(o.spare == false && !c.on && c.asked.isEmpty()) }
+        val d = two(dead, home) { on = true; s = home.copy(wifiId = "50") }
+        d.go().let { (o, _) -> assertTrue(o.ok && o.spare == true && d.on && o.body.startsWith("Я вернул")) }
+    }
+
+    @Test fun weakDoesNotBlink() {
+        val w = Weak()
+        assertFalse(w.feel(-80, 0)); assertFalse(w.feel(-80, 2_000)); assertTrue(w.feel(-75, 3_000)); assertTrue("чуть лучше, но ещё слабо", w.feel(-68, 4_000))
+        assertFalse(w.feel(-60, 5_000)); assertFalse(w.feel(-80, 6_000)); assertFalse(w.feel(null, 9_500)); assertFalse(w.feel(-69, 20_000))
+    }
+
     /** Подключился сам, а интернет пошёл не сразу: в итоге всё равно говорим, что было. */
     @Test fun saysWhatWasWrong() {
         val w = World(Seen(wifiOn = true)) { full(s.wifiChecked) }.on(Ask.AT_HOME) { s = home; Act.AUTO }
@@ -517,7 +548,7 @@ class DoctorTest {
                 when (a) {
                     Ask.ONE_KIND -> if (b()) Act.YES else Act.THIRD
                     Ask.RED_LAMP -> listOf(Act.YES, Act.NO, Act.THIRD)[r.nextInt(3)]
-                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.WIFI_AGAIN, Ask.WIFI_OFF, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
+                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.WIFI_AGAIN, Ask.WIFI_OFF, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.NEAR, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
                         s = when (a) {
                             Ask.CLOCK -> { clockBad = false; s }
                             Ask.PLANE -> s.copy(airplane = false)
@@ -527,7 +558,7 @@ class DoctorTest {
                             Ask.VPN_BY_HAND -> s.copy(vpnId = "")
                             Ask.DNS -> s.copy(ownDns = false)
                             Ask.PORTAL -> s.copy(portal = false, wifiChecked = true)
-                            Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE -> s.copy(wifiConnected = true, wifiId = "p$a")
+                            Ask.NEAR, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE -> s.copy(wifiConnected = true, wifiId = "p$a")
                             else -> s.copy(mobileData = true)
                         }
                         Act.AUTO
@@ -537,7 +568,7 @@ class DoctorTest {
                 }
             }
             val before = w.s.wifiOn
-            val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w).main(b()).also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one, slow = slow) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
+            val o = try { if (w.spare != null && r.nextInt(3) == 0) Doctor(w, w, w).let { d -> w.dbm = listOf(null, -80, -50)[r.nextInt(3)]; if (b()) d.near() else d.main(b()) }.also { assertTrue(w.asked.distinct() == w.asked && w.t < 560_000 && it.sms.length <= 70) } else if (one && r.nextInt(6) == 0) Doctor(w, w, w).afterReboot(b(), b()) else w.run(one = one, slow = slow) } catch (e: Throwable) { throw AssertionError("прогон $it, спросил ${w.asked}: ${e.message}", e) }
             if (o.isp) assertTrue(Ask.ROUTER in w.asked)
             // сами выключили вайфай и не вернули: только если мобильный от этого заработал
             if (before && !w.s.wifiOn && w.wifiAllowed && w.canSwitch) assertTrue(o.body.contains("Вайфай я пока выключил"))

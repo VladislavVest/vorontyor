@@ -68,6 +68,24 @@ data class Speed(val mbit: Double?, val why: String = "")
 
 enum class Consent { YES, NO, REFUSED_BY_PHONE }
 
+/** Слабее этого вайфай еле тянет: примерно две палочки из четырёх. */
+const val WEAK_DBM = -70
+
+/**
+ * Держится ли сигнал слабым. Сила скачет каждую секунду, поэтому «слабо» говорим, только когда так уже три секунды,
+ * а обратно, только когда стало заметно лучше: надпись на экране не мигает.
+ */
+class Weak {
+    private var from: Long? = null
+    var yes = false
+        private set
+    fun feel(dbm: Int?, now: Long): Boolean {
+        if (dbm == null || dbm > WEAK_DBM + 5) { from = null; yes = false }
+        else if (dbm <= WEAK_DBM) { val f = from ?: now.also { from = it }; if (now - f >= 3_000) yes = true }
+        return yes
+    }
+}
+
 /** Телефон глазами ворона. В тестах вместо него поддельный. */
 interface Phone {
     fun look(): Seen
@@ -83,7 +101,7 @@ interface Phone {
     fun settle() {}
     /** Отдаст ли телефон эту сеть ворону. Сеть, которую сохранил сам телефон, чужой программе не дают. null = не понять. */
     fun mine(spare: Boolean): Boolean? = null
-    /** Сила вайфая в дБм, обычно от -30 до -95. null = вайфая нет или телефон не сказал. Нужна только экрану «Мой вайфай». */
+    /** Сила вайфая в дБм, обычно от -30 до -95. null = вайфая нет или телефон не сказал. Под VPN тоже видна. */
     fun signal(): Int? = null
     /** Умеет ли телефон сам сохранить сеть по нашей просьбе, со своим вопросом, но без ввода пароля. */
     fun canSave(): Boolean = false

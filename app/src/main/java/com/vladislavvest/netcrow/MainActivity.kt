@@ -70,6 +70,7 @@ class MainActivity : Activity() {
             if (Engine.screen is Stage.Asking && Engine.now() - turnedAt > 10 * 60_000) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // сеть на главном экране сменилась, значит, и слова должны смениться
             if (ticks % 20 == 0) Update.check(this@MainActivity) // сама решает, не рано ли
+            if (ticks % 2 == 0) Engine.feel()
             if (ticks++ % 2 == 0) when (val s = Engine.screen) { is Stage.Home -> watch(); is Stage.Done -> guard(s); else -> {} }
             ui.postDelayed(this, 500)
         }
@@ -307,6 +308,10 @@ class MainActivity : Activity() {
     }
 
     private var turnedAt = 0L
+    private var offeredNear = false
+    private var nearShown = false
+    /** Про запасной здесь ещё не говорили, а вайфай ловит слабо. */
+    private fun weakHere(o: Outcome) = o.ok && !o.needWifi && o.spare == null && Engine.far()
     /** Открываются поверх, шаг не теряется. Слово с этого экрана показываем сразу. */
     private fun openHints() = WordsActivity.open(
         this, when (val s = Engine.screen) {
@@ -337,7 +342,7 @@ class MainActivity : Activity() {
         val phone = Engine.phone!!
         val s = phone.look()
         if (s != lastSeen) { if (s.wifiConnected != lastSeen?.wifiConnected || s.vpn != lastSeen?.vpn) wifiNet = null; lastSeen = s; askAt = 0 }
-        if (!aside && (hello(s, wifiNet, Engine.phone!!.canSwitch()) != greeting || Engine.askMain() != offered)) { shown = null; draw() }
+        if (!aside && (hello(s, wifiNet, Engine.phone!!.canSwitch()) != greeting || Engine.askMain() != offered || (greeting?.fine == true && Engine.far()) != offeredNear)) { shown = null; draw() }
         if (asking || !(if (s.vpn) s.anyNetwork else s.wifiConnected) || Engine.now() < askAt) return
         asking = true
         thread(name = "wifi") {
@@ -349,6 +354,7 @@ class MainActivity : Activity() {
 
     /** Итог уже на экране, а интернет вернулся: говорим об этом сами, без «Проверить ещё раз». */
     private fun guard(s: Stage.Done) {
+        if (!aside && !nearShown && weakHere(s.o)) { shown = null; return draw() }
         // хвалились, что интернет есть, а сеть пропала: три секунды подряд, чтобы не дёргаться, пока телефон переключается
         if (!s.o.ok || aside || Engine.phone!!.look().anyNetwork) lostAt = 0
         else if (lostAt == 0L) lostAt = Engine.now()
@@ -367,10 +373,17 @@ class MainActivity : Activity() {
         val s = Engine.phone!!.look()
         val h = hello(s, wifiNet, Engine.phone!!.canSwitch()).also { greeting = it }
         offered = Engine.askMain()
+        offeredNear = h.fine && Engine.far()
         if (offered) {
             say("Проверить, заработал ли твой вайфай?", "Я подключал тебя к запасному. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, я сам верну запасной.")
             add("Да, проверить", true) { Engine.main(false) }
             add("Не сейчас", false) { Engine.notNow(); shown = null; draw() }
+            return update()
+        }
+        if (offeredNear) {
+            say("Вайфай здесь ловит слабо", "Может, телефон остался на запасном, «${Engine.prefs.spareName}»?\n\nЕсли ты дома, перейдём на твой, «${Engine.prefs.wifiName}». Не выйдет, вернёмся обратно.")
+            add(NEAR, true) { Engine.near() }
+            add("Не сейчас", false) { Engine.farNotNow(); shown = null; draw() }
             return update()
         }
         val soon = Engine.payment.soon()
@@ -395,22 +408,26 @@ class MainActivity : Activity() {
         val p = Engine.prefs
         pic(if (o.still) Pic.HELLO else if (o.ok) Pic.JOY else if (o.helper && p.helperPhone.isNotEmpty()) Pic.CALL else Pic.SAD)
         val contract = if (o.isp && p.contract.isNotEmpty()) "\n\nНомер договора: ${p.contract}" else ""
-        val try1 = if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть интернет»." else ""
+        // всё открывается, но сигнал слабый: предлагаем перейти на свой
+        nearShown = weakHere(o)
+        val try1 = if (nearShown) "\n\nНо вайфай здесь ловит слабо. Может, телефон остался на запасном? Если ты дома, перейди на свой, «${p.wifiName}»."
+        else if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть интернет»." else ""
         say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nПока я открыт, я слежу: появится интернет, сразу скажу.")
 
         // всё проверили, интернет есть: теперь спрашиваем, что мешает
         val what = o.ok && o.one && !o.tell
+        if (nearShown) add(NEAR, true) { Engine.near() }
         if (what) {
             if (o.wifi) add("Починить вайфай", true) { Engine.repair(wifi = true) }
             add(SLOW, false) { Engine.slow() }
             add(ONE, false) { Engine.one() }
             if (p.askMain > 0) add(OWN, false) { Engine.main(true) }
-            add("Всё хорошо", !o.wifi) { Engine.home() }
+            add("Всё хорошо", !o.wifi && !nearShown) { Engine.home() }
             update()
         } else if (o.ok) {
             // чтобы человек сам убедился; эта страница открывается и без VPN
-            if (!o.still) add("Открыть интернет", true) { internet() }
-            if (o.still) add("Понятно", true) { Engine.home() } else add("Спасибо", false) { welcome(o) }
+            if (!o.still) add("Открыть интернет", !nearShown) { internet() }
+            if (o.still) add("Понятно", !nearShown) { Engine.home() } else add("Спасибо", false) { welcome(o) }
             if (o.spare == true) add(OWN, false) { Engine.main(true) }
             if (o.one) add(ONE, false) { Engine.one() }
             // медленно и по вайфаю: пусть найдёт место, где ловит лучше
@@ -672,6 +689,7 @@ class MainActivity : Activity() {
         const val ASK_SAVE = 8
         const val SLOW = "Интернет тормозит"
         const val OWN = "Починить свой вайфай"
+        const val NEAR = "Перейти на мой вайфай"
         const val ONE = "Не открывается что-то одно"
     }
 }

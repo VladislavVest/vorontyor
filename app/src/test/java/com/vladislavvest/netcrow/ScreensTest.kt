@@ -366,6 +366,20 @@ class ScreensTest {
         Engine.prefs.askMain = System.currentTimeMillis() - 1; await("Проверить, заработал ли"); press("Да, проверить"); await("Твой вайфай работает!", 40); assertEquals(0L, Engine.prefs.askMain); shot("97_back")
     }
 
+    /** Слабый сигнал: предлагаем свой вайфай, и под VPN тоже, но только когда вписаны оба. */
+    @Test fun offersOwnWifi() {
+        val ask = "Перейти на мой вайфай"
+        fun calm(sec: Int) { repeat(sec * 4) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); idle(); Thread.sleep(5) } }
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true, vpnId = "7"); net = { Link.FULL }; dbm = -78; speeds = mutableListOf(30.0)
+        launch(); await("Интернет есть"); calm(6); assertTrue("вайфай один, ничего нового", !has(ask) && !has("ловит слабо"))
+        Engine.prefs.wifiName = "Dom"; Engine.prefs.spareName = "Dva"; known = true
+        await(ask); assertTrue(has("«Dom»") && has("«Dva»")); shot("g_home")
+        press("Не сейчас"); calm(6); assertTrue(!has(ask)); fixed(); calm(6); assertTrue("сегодня уже спрашивали", !has(ask))
+        Engine.prefs.farLater = 0; await(ask); shot("g_what"); press("Интернет тормозит"); await("Интернет быстрый!"); assertTrue(has(ask)); shot("g_fast")
+        press(ask); dbm = -40; await("Ты на своём вайфае", 40).let { assertEquals(false, joined); assertEquals("7", seen.vpnId) }
+        press("Всё хорошо".takeIf { has(it) } ?: "Спасибо"); if (has("Не сейчас")) press("Не сейчас"); calm(4); assertTrue(!has(ask))
+    }
+
     @Test fun spareResultAndNote() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiId = "1"); known = true; net = { full(joined == true) }
         launch(); await("интернета нет"); press("Починить"); await("Смотрю"); c.pause()

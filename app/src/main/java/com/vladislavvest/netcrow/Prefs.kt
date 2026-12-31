@@ -24,6 +24,10 @@ class Prefs(val p: SharedPreferences) {
     var askMain: Long
         get() = p.getLong("ask_main", 0)
         set(v) = p.edit().putLong("ask_main", v).apply()
+    /** До какого времени не предлагать перейти со слабого вайфая на свой. */
+    var farLater: Long
+        get() = p.getLong("far_later", 0)
+        set(v) = p.edit().putLong("far_later", v).apply()
     var theme: Theme
         get() = Theme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: Theme.AUTO
         set(v) = p.edit().putString("theme", v.name).apply()

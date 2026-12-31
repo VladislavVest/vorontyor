@@ -119,6 +119,19 @@ object Engine {
     /** Пора спросить, не вернуться ли на свой вайфай. */
     fun askMain() = prefs.askMain.let { it > 0 && System.currentTimeMillis() >= it } && phone!!.homeWifi(true) != null && phone!!.look().let { it.wifiConnected && !it.vpn }
 
+    private val weak = Weak()
+
+    /** Раз в секунду: каков сигнал сейчас. */
+    fun feel() { weak.feel(if (phone!!.homeWifi() == null || phone!!.homeWifi(true) == null) null else phone!!.signal(), now()) }
+
+    /** Вписаны и свой вайфай, и запасной, а сигнал слабый: может, телефон остался на запасном. Предлагаем нечасто. */
+    fun far() = weak.yes && System.currentTimeMillis() >= prefs.farLater
+
+    fun farNotNow() { prefs.farLater = System.currentTimeMillis() + 20 * 3_600_000L; note("Перейти на свой вайфай: не сейчас") }
+
+    /** Со слабого вайфая на свой. */
+    fun near() = work { d -> d.near().also { prefs.farLater = if (d.rest == 0) 0 else System.currentTimeMillis() + d.rest * 3_600_000L } }
+
     fun notNow() { prefs.askMain = BackHome.tomorrow(); BackHome.schedule(ctx); note("Вернуться на свой вайфай: не сейчас") }
 
     /** Где оказались после починки: на запасном через несколько часов спросим про свой, а если уже спрашивали, то завтра. */

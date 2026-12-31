@@ -23,7 +23,7 @@ android {
         // Прежний вариант: -PoldTarget=true, код под него весь на месте.
         targetSdk = if (probe == "novpn" || findProperty("oldTarget") == "true") 28 else 36
         versionCode = build
-        versionName = (findProperty("versionName") as String? ?: "0.1.0") + if (test) " (тест $build)" else ""
+        versionName = (findProperty("versionName") as String? ?: "0.1.1") + if (test) " (тест $build)" else ""
         if (test) applicationIdSuffix = ".test"
         if (probe.isNotEmpty()) { applicationIdSuffix = ".proba.$probe"; versionNameSuffix = " (проба)" }
         buildConfigField("boolean", "OWN_VPN", "${probe !in listOf("novpn", "novpn36", "clean")}")
