@@ -368,18 +368,24 @@ class ScreensTest {
 
     /** Слабый сигнал: предлагаем свой вайфай, и под VPN тоже, но только когда вписаны оба. */
     @Test fun offersOwnWifi() {
-        val ask = "Перейти на мой вайфай"
+        val ask = "Выбрать другой"
         fun calm(sec: Int) { repeat(sec * 4) { ShadowSystemClock.advanceBy(Duration.ofMillis(300)); idle(); Thread.sleep(5) } }
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true, vpnId = "7"); net = { Link.FULL }; dbm = -78; speeds = mutableListOf(30.0)
         launch(); await("Интернет есть"); calm(6); assertTrue("вайфай один, ничего нового", !has(ask) && !has("ловит слабо"))
         Engine.prefs.wifiName = "Dom"; Engine.prefs.spareName = "Dva"; known = true
-        await(ask); assertTrue(has("«Dom»") && !has("запасн") && !has("Что-то не так?")); shot("g_home")
+        await(ask); assertTrue(has("Попробуем другой?") && !has("«Dom»") && !has("домашн") && !has("запасн") && !has("Что-то не так?")); shot("g_home")
         press("Не надо"); calm(6); assertTrue(!has(ask)); fixed(); calm(6); assertTrue("сегодня уже спрашивали", !has(ask))
         fun days() = (Engine.prefs.farLater - System.currentTimeMillis()) / 86_400_000.0
         assertTrue(days() < 1); Engine.farNotNow(); assertTrue(days() in 2.9..3.1); Engine.farNotNow(); assertTrue(days() in 13.9..14.1)
         Engine.prefs.farLater = 0; await(ask); shot("g_what"); press("Интернет тормозит"); await("Интернет быстрый!"); assertTrue(has(ask)); shot("g_fast")
-        press(ask); dbm = -40; await("Ты на своём вайфае", 40).let { assertEquals(false, joined); assertEquals("7", seen.vpnId) }; assertEquals("перешли удачно: счёт отказов сначала", 0, Engine.prefs.farNo)
+        press(ask); dbm = -40; await("Теперь ловит лучше", 40).let { assertEquals(false, joined); assertEquals("7", seen.vpnId) }; assertEquals("перешли удачно: счёт отказов сначала", 0, Engine.prefs.farNo)
         press("Всё хорошо".takeIf { has(it) } ?: "Спасибо"); if (has("Не сейчас")) press("Не сейчас"); calm(4); assertTrue(!has(ask))
+    }
+
+    /** Экран выбора из двух сетей: как его увидит человек, и запасная подсказка под ним. */
+    @Test fun choiceOfTwo() {
+        launch(); val q = QUESTIONS.getValue(Ask.NEAR); Engine.show(Stage.Asking(q, Engine.now())); idle(); shot("g_choose", whole = true)
+        press("Не получается"); shot("g_choose_help", whole = true)
     }
 
     /** Мамина копия: открыла ворона без интернета, и он чинит сам, без касаний. Обычный ждёт. */

@@ -124,7 +124,7 @@ object Engine {
     /** Раз в секунду: каков сигнал сейчас. */
     fun feel() { weak.feel(if (phone!!.homeWifi() == null || phone!!.homeWifi(true) == null) null else phone!!.signal(), now()) }
 
-    /** Вписаны и свой вайфай, и запасной, а сигнал слабый: может, телефон остался на запасном. Предлагаем нечасто. */
+    /** Вписаны две сети, а сигнал слабый: может, телефон остался на дальней. Предлагаем нечасто. */
     fun far() = weak.yes && System.currentTimeMillis() >= prefs.farLater
 
     /** С каждым отказом молчим дольше: сутки, три дня, две недели. Кто дома, но далеко от коробочки, скоро перестанет это видеть. */
@@ -132,11 +132,11 @@ object Engine {
         val n = prefs.farNo
         prefs.farNo = n + 1
         prefs.farLater = System.currentTimeMillis() + listOf(20L, 72L, 336L)[minOf(n, 2)] * 3_600_000L
-        note("Перейти на свой вайфай: не надо, отказ ${n + 1}")
+        note("Попробовать другой вайфай: не надо, отказ ${n + 1}")
     }
 
-    /** Со слабого вайфая на свой. */
-    fun near() = work { d -> d.near().also { if (d.better) { prefs.farLater = 0; prefs.farNo = 0 } else farNotNow() } }
+    /** Со слабого вайфая на другой. Сидели на запасном и ушли с него сами, значит, и спрашивать про возврат уже незачем. */
+    fun near() = work { d -> d.near().also { if (d.better) { prefs.farLater = 0; prefs.farNo = 0; if (prefs.askMain > 0) ui.post { landed(false) } } else farNotNow() } }
 
     fun notNow() { prefs.askMain = BackHome.tomorrow(); BackHome.schedule(ctx); note("Вернуться на свой вайфай: не сейчас") }
 

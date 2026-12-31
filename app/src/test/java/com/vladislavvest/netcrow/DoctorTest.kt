@@ -53,7 +53,12 @@ private class World(var s: Seen, var overdue: String? = null, var net: World.() 
     var mainNet: Seen? = null
     var spareNet: Seen? = null
     var dbm: Int? = null
-    override fun signal() = if (s.wifiConnected) dbm else null
+    var mainDbm: Int? = null
+    var spareDbm: Int? = null
+    /** Говорит ли телефон, на какой он сети. */
+    var knows = false
+    override fun which() = if (knows && s.wifiConnected) on else null
+    override fun signal() = if (s.wifiConnected) (if (on) spareDbm else mainDbm) ?: dbm else null
     override fun homeWifi(spare: Boolean) = if (spare) this.spare else saved
     override fun join(spare: Boolean): Boolean {
         calls += if (spare) "join spare" else "join"
@@ -368,8 +373,8 @@ class DoctorTest {
         val x = b.run()
         assertTrue(!x.ok && x.isp && !b.on && x.body.contains("Запасной вайфай тоже пробовал")); assertEquals(1, b.calls.count { it == "join spare" })
         // телефон не даёт переключать: выбирает человек
-        val c = two(dead, home) { joins = false; on(Ask.PICK_SPARE) { s = home.copy(wifiId = "9"); Act.AUTO } }
-        assertTrue(c.run().body.contains("Мы подключили запасной"))
+        val c = two(dead, home) { joins = false; on(Ask.NEAR) { s = home.copy(wifiId = "9"); Act.AUTO } }
+        assertEquals("В прежнем вайфае нет интернета. Мы перешли на другой.", c.run().body)
         // сохранять сети ворону не дают, вайфай отвалился: просим сам телефон, пароль вводить не надо
         val f = two(null, home) { joins = false; canSave = true; on(Ask.SAVE_WIFI) { Act.NO }.on(Ask.SAVE_SPARE) { s = home.copy(wifiId = "9"); Act.AUTO } }
         assertTrue(f.run().body.contains("Мы подключили запасной")); assertEquals(listOf(Ask.SAVE_WIFI, Ask.SAVE_SPARE), f.asked)
@@ -401,26 +406,45 @@ class DoctorTest {
         assertTrue(go(e, false).let { it.ok && it.spare == true })
     }
 
-    /** Пришли от мамы домой, а телефон сидит на её вайфае с двумя палочками. Программе самой переключать нельзя, выбирает человек. */
+    /** Дома телефон остался на маминой сети, у мамы на своей: слова одни и те же и верны в обе стороны, выбирает человек. */
     @Test fun leavesWeakWifi() {
         fun w(vpn: String = "", net: World.() -> Link = { full(s.wifiConnected) }) = World(home.copy(wifiId = "50", vpnId = vpn), net = net).apply { canSwitch = false; canSave = true; saved = "Dom" to "Pass12345"; spare = "Dva" to "Word12345"; dbm = -78 }
         fun World.go() = Doctor(this, this, this).let { d -> d.near() to d.better }
+        fun Outcome.fair() = also { assertFalse("какая сеть, мы не знаем: ${it.title} ${it.body}", Regex("[Тт]во|[Сс]во[йё]|домашн|запасн|Dom|Dva").containsMatchIn(it.title + it.body)); assertEquals(null, it.spare) }
+        collecting = HashMap()
         for (vpn in listOf("", "7")) {
             val a = w(vpn).on(Ask.NEAR) { s = s.copy(wifiId = "51"); dbm = -45; Act.AUTO }
-            a.go().let { (o, rest) -> assertEquals("Готово! Ты на своём вайфае", o.title); assertEquals(false, o.spare); assertTrue(rest) }
+            a.go().let { (o, rest) -> assertEquals("Готово! Теперь ловит лучше", o.fair().title); assertTrue(rest) }
             assertEquals("VPN не трогали", vpn, a.s.vpnId); assertEquals(listOf(Ask.NEAR), a.asked)
         }
-        w().on(Ask.NEAR) { Act.NO }.go().let { (o, rest) -> assertTrue(o.ok && o.still && o.body.contains("ближе к коробочке")); assertFalse(rest) }
-        w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); Act.AUTO }.go().let { (o, _) -> assertTrue(o.body.contains("и сейчас ловит слабо") && o.spare == null) }
-        // в своём интернета нет: возвращаемся
-        val b = w { full(s.wifiId != "51") }.on(Ask.NEAR) { s = s.copy(wifiId = "51", wifiChecked = false); Act.AUTO }.on(Ask.NEAR_BACK) { s = s.copy(wifiId = "52", wifiChecked = true); Act.AUTO }
-        b.go().let { (o, _) -> assertTrue(o.ok && o.spare == true && o.body.startsWith("Мы вернули")) }
-        assertEquals(listOf(Ask.NEAR, Ask.NEAR_BACK), b.asked)
-        // старый Android: переключает сам
-        val c = two(home, home) { on = true; s = home.copy(wifiId = "50") }.apply { dbm = -40 }
-        c.go().let { (o, _) -> assertTrue(o.spare == false && !c.on && c.asked.isEmpty()) }
-        val d = two(dead, home) { on = true; s = home.copy(wifiId = "50") }
-        d.go().let { (o, _) -> assertTrue(o.ok && o.spare == true && d.on && o.body.startsWith("Я вернул")) }
+        val q = collecting!!.getValue(Ask.NEAR); collecting = null
+        assertTrue("обе сети поровну: ${q.body}", "«Dom» и «Dva»" in q.body && "Подключено" in q.body && "твой" !in q.title + q.body && "домашн" !in q.title + q.body)
+        w().on(Ask.NEAR) { Act.NO }.go().let { (o, rest) -> assertTrue(o.fair().still && o.body.contains("ближе к коробочке")); assertFalse(rest) }
+        w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); Act.AUTO }.go().let { (o, rest) -> assertTrue(o.fair().body.contains("и сейчас ловит слабо") && !rest) }
+        // в другом интернета нет или он ловит ещё хуже: возвращаемся
+        val b = w { full(s.wifiId != "51") }.on(Ask.NEAR) { s = s.copy(wifiId = "51", wifiChecked = false); dbm = -40; Act.AUTO }.on(Ask.NEAR_BACK) { s = s.copy(wifiId = "52", wifiChecked = true); dbm = -78; Act.AUTO }
+        b.go().let { (o, rest) -> assertTrue(o.fair().title == "Вернулись на прежний вайфай" && "нет интернета" in o.body && !rest) }
+        val e = w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); dbm = -88; Act.AUTO }.on(Ask.NEAR_BACK) { s = s.copy(wifiId = "52"); dbm = -78; Act.AUTO }
+        e.go().let { (o, rest) -> assertTrue("ещё слабее" in o.fair().body && !rest) }
+        val f = w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); dbm = -88; Act.AUTO }.on(Ask.NEAR_BACK) { Act.NO }
+        f.go().let { (o, rest) -> assertTrue(o.fair().ok && "ловит слабо" in o.body && !rest) }
+    }
+
+    /** Телефон даёт переключать: знает ворон, где он, или нет, дома он или у мамы, в конце всегда там, где ловит сильнее и есть интернет. */
+    @Test fun picksStrongerItself() {
+        for (auto in listOf(true, false)) for (knows in listOf(true, false)) for (on in listOf(true, false)) {
+            fun w(mine: Int, mum: Int, m: Seen? = home, x: Seen? = home) = two(m, x) { this.on = on; this.knows = knows; s = home.copy(wifiId = "50"); mainDbm = mine; spareDbm = mum }
+            fun World.go() = Doctor(this, this, this, auto).let { d -> d.near().also { assertTrue(asked.isEmpty() && s.wifiConnected && it.ok) } to d.better }
+            val why = "auto $auto, знает $knows, на запасной $on"
+            val far = -78; val close = -45
+            // рядом другая
+            (if (on) w(close, far) else w(far, close)).let { val (o, rest) = it.go(); assertEquals(why, "Готово! Теперь ловит лучше", o.title); assertTrue(rest); assertEquals(why, !on, it.on) }
+            // другая ещё хуже
+            (if (on) w(-90, far) else w(far, -90)).let { val (o, rest) = it.go(); assertEquals(why, "Ничего страшного", o.title); assertFalse(rest); assertEquals(why, on, it.on) }
+            // другая рядом, но без интернета, или её тут нет вовсе
+            (if (on) w(close, far, m = dead) else w(far, close, x = dead)).let { val (o, _) = it.go(); assertEquals(why, "Ничего страшного", o.title); assertEquals(why, on, it.on) }
+            (if (on) w(close, far, m = null) else w(far, close, x = null)).let { val (o, _) = it.go(); assertEquals(why, "Ничего страшного", o.title); assertEquals(why, on, it.on) }
+        }
     }
 
     /** Мамина копия: сломанный VPN выключает без вопроса и говорит об этом, медленный без спроса не трогает. */

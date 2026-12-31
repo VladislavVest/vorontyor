@@ -391,13 +391,13 @@ class MainActivity : Activity() {
         offered = Engine.askMain()
         offeredNear = h.fine && Engine.far()
         if (offered) {
-            say("Проверить, заработал ли твой вайфай?", "Я подключал тебя к запасному. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, я сам верну запасной.")
+            say("Проверить, заработал ли твой вайфай?", "Похоже, ты на запасном. Могу посмотреть, не ожил ли твой.\n\nИнтернет пропадёт на минуту. Не заработал твой, вернёмся на запасной.")
             add("Да, проверить", true) { Engine.main(false) }
             add("Не сейчас", false) { Engine.notNow(); shown = null; draw() }
             return update()
         }
         if (offeredNear) {
-say("Вайфай тут ловит слабо", "Попробуем твой домашний, «${Engine.prefs.wifiName}»?")
+            say("Вайфай тут ловит слабо", "Попробуем другой? Вдруг он ловит лучше.")
             add(NEAR, true) { Engine.near() }
             add("Не надо", false) { Engine.farNotNow(); shown = null; draw() }
             return update()
@@ -424,9 +424,9 @@ say("Вайфай тут ловит слабо", "Попробуем твой д
         val p = Engine.prefs
         pic(if (o.still) Pic.HELLO else if (o.ok) Pic.JOY else if (o.helper && p.helperPhone.isNotEmpty()) Pic.CALL else Pic.SAD)
         val contract = if (o.isp && p.contract.isNotEmpty()) "\n\nНомер договора: ${p.contract}" else ""
-        // всё открывается, но сигнал слабый: предлагаем перейти на свой
+        // всё открывается, но сигнал слабый: предлагаем другой вайфай
         nearShown = weakHere(o)
-        val try1 = if (nearShown) "\n\nВайфай тут ловит слабо. Попробуем твой домашний, «${p.wifiName}»?"
+        val try1 = if (nearShown) "\n\nВайфай тут ловит слабо. Попробуем другой?"
         else if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть интернет»." else ""
         say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nПока я открыт, я слежу: появится интернет, сразу скажу.")
 
@@ -657,7 +657,7 @@ say("Вайфай тут ловит слабо", "Попробуем твой д
     private fun open(what: Open) {
         val panel = Build.VERSION.SDK_INT >= 29
         Engine.awaySince = Engine.now()
-        if (what == Open.SAVE_WIFI || what == Open.SAVE_SPARE || what == Open.WIFI_LIST) (Engine.screen as? Stage.Asking)?.q?.id.let { if (it == Ask.SAVE_SPARE || it == Ask.PICK_SPARE || it == Ask.NEAR_BACK) Engine.prefs.sparePass else Engine.prefs.wifiPass }.let { w ->
+        if (what == Open.SAVE_WIFI || what == Open.SAVE_SPARE || what == Open.WIFI_LIST) (Engine.screen as? Stage.Asking)?.q?.id.let { if (it == Ask.SAVE_SPARE || it == Ask.PICK_SPARE) Engine.prefs.sparePass else if (it == Ask.NEAR || it == Ask.NEAR_BACK) "" else Engine.prefs.wifiPass }.let { w ->
             if (BuildConfig.CAN_COPY && w.isNotEmpty()) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Пароль", w).apply {
                 // чтобы телефон не показывал пароль во всплывающей подсказке
                 description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
@@ -705,7 +705,7 @@ say("Вайфай тут ловит слабо", "Попробуем твой д
         const val ASK_SAVE = 8
         const val SLOW = "Интернет тормозит"
         const val OWN = "Починить свой вайфай"
-        const val NEAR = "Перейти на мой вайфай"
+        const val NEAR = "Выбрать другой"
         const val ONE = "Не открывается что-то одно"
     }
 }

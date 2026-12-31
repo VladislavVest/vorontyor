@@ -143,6 +143,20 @@ class RealPhone(private val ctx: Context) : Phone {
         return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}$module, разрешение на вайфай ${op()}"
     }
 
+    /** Имя сети без местоположения отдаёт только Android 8.0, а номер ещё и 8.1 с 9. Сверяем с номерами наших двух. */
+    @Suppress("DEPRECATION")
+    override fun which(): Boolean? = try {
+        val i = wifi.connectionInfo
+        val (a, b) = homeWifi(false)?.first to homeWifi(true)?.first
+        if (wifiNet() == null || i == null || a == null || b == null) null
+        else if (i.ssid == "\"$a\"") false
+        else if (i.ssid == "\"$b\"") true
+        else if (!canSwitch() || i.networkId < 0) null
+        else if (i.networkId == id(false)) false
+        else if (i.networkId == id(true)) true
+        else null
+    } catch (_: Exception) { null }
+
     /** Имя сети без местоположения не дают, а силу сигнала дают. */
     @Suppress("DEPRECATION")
     override fun signal(): Int? = try {

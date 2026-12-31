@@ -14,6 +14,10 @@ enum class Ask { NEAR, NEAR_BACK, CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_S
 const val FAST = 8.0
 const val WEAK = 1.5
 
+/** Настолько, в дБм, сигнал должен отличаться, чтобы считать его другим: меньше он гуляет и сам. */
+private const val STEP = 6
+private const val CLOSER = "Подойди ближе к коробочке с рожками."
+
 /** «3,4 Мбит» для помощника. */
 fun mbit(v: Double) = (if (v < 10) "%.1f".format(java.util.Locale.ROOT, v).replace('.', ',') else "${Math.round(v)}") + " Мбит"
 
@@ -179,57 +183,95 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         )
     }
 
-    /** Перешли на свой вайфай, и ловит он хорошо. Нет, значит, предлагать снова не спешим. */
+    /** Перешли, и теперь ловит хорошо. Нет, значит, предлагать снова не спешим. */
     var better = false
         private set
 
+    /** Что вышло, когда попробовали сеть. */
+    private class Try(val spare: Boolean, val dbm: Int?, val net: Boolean)
+
     /**
-     * Интернет есть, но вайфай ловит слабо, а вписаны и свой, и запасной: переходим на свой. К какому подключён телефон, он не говорит.
-     * В своём нет интернета: возвращаем прежний.
+     * Интернет есть, но вайфай ловит слабо, а вписаны две сети: пробуем другую. На какой телефон сейчас, он обычно не говорит:
+     * дома это бывает мамина, а у мамы своя. Поэтому «твой вайфай» здесь не говорим, а сравниваем силу до и после.
      */
     fun near(): Outcome {
         val s = phone.look()
-        if (!s.wifiConnected || phone.homeWifi() == null) return run()
-        face.note("Вайфай ловит слабо, ${phone.signal() ?: "?"} дБм: переходим на свой")
-        face.work(Pic.FIX, "Перехожу на твой вайфай…", "Интернет пропадёт на минуту, так и надо.", 30_000)
+        if (!s.wifiConnected || phone.homeWifi() == null || phone.homeWifi(true) == null) return run()
+        val was = phone.signal()
+        val here = phone.which()
+        face.note("Вайфай ловит слабо, ${was ?: "?"} дБм, сеть ${if (here == null) "неизвестно какая" else if (here) "запасная" else "первая"}: пробуем другую")
         wifiOnly = true; spareTried = true
-        val ok = phone.join()
-        // уже на своём и просто далеко от коробочки: сюда же, и совет тот же
-        val on = if (ok) moved(s, 25_000) else choose(false)
-        // свой не ловится, а прежний ради него погасили: возвращаем
-        if (ok && !on && !phone.look().wifiConnected) { phone.join(true); waitFor(25_000) { phone.look().wifiConnected } }
-        if (!on) return if (check(5_000).link == Link.NONE) run() else Outcome(
-            true, "Ничего страшного", "Интернет есть, пользоваться можно.\n\nХочешь, чтобы вайфай ловил лучше? Подойди ближе к коробочке с рожками.", helper = false, still = true,
-        )
-        face.work(Pic.WAIT, "Подключился!", "Проверяю интернет.", 25_000)
-        // VPN после смены сети просыпается не сразу
-        if (check(if (s.vpn) 25_000 else 15_000).link != Link.NONE) {
-            waitFor(4_000) { phone.signal().let { it == null || it > WEAK_DBM } }
-            val now = phone.signal()
-            face.note("Перешли, теперь ${now ?: "?"} дБм")
-            if (now != null && now <= WEAK_DBM) return Outcome(true, "Интернет работает", "Но вайфай и сейчас ловит слабо. Подойди ближе к коробочке с рожками.", helper = false, still = true)
-            better = true
-            return Outcome(true, "Готово! Ты на своём вайфае", "Интернет в нём есть${if (now == null) "" else ", и ловит он теперь хорошо"}.", helper = false, spare = false)
-        }
-        face.work(Pic.FIX, "Возвращаю прежний вайфай…", "В твоём домашнем сейчас нет интернета.", 40_000)
-        val here = phone.look()
-        if (if (ok && phone.join(true)) !moved(here, 25_000) else !choose(true)) return run()
+        go(here == false)?.let { return best(it, here, was) }
+
+        if (!choose(false)) return if (check(5_000).link == Link.NONE) run() else stay()
+        val t = measure(false)
+        val worse = t.dbm != null && was != null && t.dbm <= WEAK_DBM && t.dbm <= was - STEP
+        if (t.net && !worse) return moved(t, was)
+        val back = choose(true, if (t.net) "Этот вайфай ловит ещё слабее." else "В этом вайфае сейчас нет интернета.")
         if (check(if (s.vpn) 25_000 else 12_000).link == Link.NONE) return run()
-        return Outcome(true, "Твой вайфай пока без интернета", "${if (ok) "Я вернул" else "Мы вернули"} прежний, через него всё работает.", helper = false, spare = true)
+        return if (!back) Outcome(true, "Интернет работает", "Но этот вайфай ловит слабо. $CLOSER", helper = false, still = true)
+        else Outcome(true, "Вернулись на прежний вайфай", if (t.net) "Другой ловит ещё слабее. $CLOSER" else "В другом сейчас нет интернета, а через этот всё работает.", helper = false, still = true)
     }
 
-    /** Сеть телефон уже знает: достаточно коснуться её в списке. Всё, что бывает не так, на запасном экране. */
-    private fun choose(back: Boolean): Boolean {
+    /** Телефон переключает сам. null = не даёт. */
+    private fun go(spare: Boolean): Try? {
+        face.work(Pic.FIX, "Пробую другой вайфай…", "Интернет пропадёт на минуту, так и надо.", 45_000)
+        val s = phone.look()
+        if (!phone.join(spare)) return null
+        if (!moved(s, 15_000)) waitFor(12_000) { phone.look().wifiConnected }
+        return if (phone.look().wifiConnected) measure(spare) else Try(spare, null, false)
+    }
+
+    private fun measure(spare: Boolean): Try {
+        face.work(Pic.WAIT, "Подключился!", "Проверяю интернет.", 25_000)
+        // VPN после смены сети просыпается не сразу
+        val net = check(if (phone.look().vpn) 25_000 else 15_000).link != Link.NONE
+        waitFor(4_000) { phone.signal().let { it == null || it > WEAK_DBM } }
+        val now = phone.signal()
+        face.note("Другая сеть: ${now ?: "?"} дБм, интернет ${if (net) "есть" else "нет"}")
+        return Try(spare, now, net)
+    }
+
+    /** Остаёмся там, где ловит лучше. Не знаем, на какой сети были, значит, меряем обе. На сеть слабее прежней не переходим. */
+    private fun best(first: Try, here: Boolean?, was: Int?): Outcome {
+        fun good(t: Try) = t.net && (t.dbm == null || was == null || t.dbm >= was + STEP)
+        val all = arrayListOf(first)
+        if (here == null && (!good(first) || first.dbm != null && first.dbm <= WEAK_DBM)) go(!first.spare)?.let { all += it }
+        val top = all.filter(::good).maxByOrNull { it.dbm ?: -200 }
+        // лучше не нашлось: обратно туда, где были, а если не знаем где, то туда, где есть интернет и ловит сильнее
+        val stay = top?.spare ?: here ?: all.filter { it.net }.maxByOrNull { it.dbm ?: -200 }?.spare
+        if (stay != null && stay != all.last().spare) {
+            face.work(Pic.FIX, "Выбираю, где ловит лучше…", "Сейчас интернет снова появится.", 40_000)
+            val t = go(stay)
+            if (t?.net != true) return run()
+            if (top != null) return moved(t, was)
+        } else if (top != null) return moved(top, was)
+        return if (check(5_000).link == Link.NONE) run() else stay()
+    }
+
+    private fun stay() = Outcome(true, "Ничего страшного", "Интернет есть, пользоваться можно.\n\nХочешь, чтобы вайфай ловил лучше? $CLOSER", helper = false, still = true)
+
+    private fun moved(t: Try, was: Int?): Outcome {
+        better = t.dbm == null || t.dbm > WEAK_DBM && (was == null || t.dbm > was)
+        return if (!better) Outcome(true, "Интернет работает", "Но вайфай и сейчас ловит слабо. $CLOSER", helper = false, still = true)
+        else if (t.dbm == null) Outcome(true, "Готово! Интернет работает", "Мы попробовали другой вайфай, интернет в нём есть.", helper = false)
+        else Outcome(true, "Готово! Теперь ловит лучше", "Вайфай другой, интернет в нём есть.", helper = false)
+    }
+
+    /** Обе сети телефон уже знает, а на какой он сейчас, видно только человеку: она подписана «Подключено», нужна другая. */
+    private fun choose(back: Boolean, why: String = ""): Boolean {
         val was = phone.look()
-        val (name, pass) = phone.homeWifi(back) ?: return false
+        val (a, pass1) = phone.homeWifi() ?: return false
+        val (b, pass2) = phone.homeWifi(true) ?: return false
+        val pass = listOf(a to pass1, b to pass2).filter { it.second.isNotEmpty() }.joinToString("\n") { "«${it.first}»: ${it.second}" }
         return face.ask(
             Question(
-                if (back) Ask.NEAR_BACK else Ask.NEAR, Pic.ASK, if (back) "Вернёмся на прежний вайфай" else "Перейдём на твой вайфай",
-                (if (back) "В твоём домашнем сейчас нет интернета.\n\n" else "") + "1. $TOUCH большой кнопки ниже. Откроется список.\n2. Найди в нём «$name».\n3. $TOUCH этого слова.\n4. Вернись ко мне, я проверю.",
+                if (back) Ask.NEAR_BACK else Ask.NEAR, Pic.ASK, if (back) "Вернёмся на прежний вайфай" else "Перейдём на другой вайфай",
+                (if (why.isEmpty()) "" else "$why\n\n") + "1. $TOUCH большой кнопки ниже. Откроется список.\n2. Найди в нём «$a» и «$b».\n3. Под одним написано «Подключено». $TOUCH другого.\n4. Вернись ко мне, я проверю.",
                 no = "Не получается", open = "Открыть список" to Open.WIFI_LIST,
-                help = "Нет «$name» в списке? Значит, здесь он не ловит. Ничего не трогай.\n\n" +
-                    "Под «$name» уже написано «Подключено»? Значит, всё сделано.\n\n" +
-                    (if (pass.isEmpty()) "" else "Телефон просит пароль? Подержи палец в пустой строке и коснись «Вставить», я его скопировал. Или впиши точь-в-точь:\n\n$pass\n\n") +
+                help = "Есть только одно из этих названий? Значит, другой вайфай здесь не ловит. Ничего не трогай.\n\n" +
+                    "«Подключено» нет ни под одним? Коснись того, у которого ярких дужек больше.\n\n" +
+                    (if (pass.isEmpty()) "" else "Телефон просит пароль? Впиши точь-в-точь:\n\n$pass\n\n") +
                     "Не вышло? Коснись «Всё равно не получается», ничего не сломается.",
             ),
         ) { moved(was, 0) } == Act.AUTO
@@ -250,31 +292,31 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         val ok = phone.join(true)
         face.note("Запасной вайфай: телефон ${if (ok) "принял" else "отказал"}")
         // отказал, а сам не подключён: в список сетей зря не гоняем, но окно «Сохранить сеть?» показать стоит
-        val on = if (ok) moved(s, 25_000) else if (s.wifiConnected) pick(true) else save(true)
+        val on = if (ok) moved(s, 25_000) else if (s.wifiConnected) choose(false, "В этом вайфае нет интернета.") else save(true)
         face.note("Запасной вайфай ${if (on) "подключился" else "не подключился"}")
         if (on) {
             val only = wifiOnly
             wifiOnly = true // мобильный здесь не считается
             val c = check(12_000)
             wifiOnly = only
-            val fact = (if (s.wifiConnected) "В твоём вайфае нет интернета. " else "К твоему вайфаю телефон не подключился. ") + if (ok) "Я подключил запасной." else "Мы подключили запасной."
+            val fact = if (!ok && s.wifiConnected) "В прежнем вайфае нет интернета. Мы перешли на другой." else (if (s.wifiConnected) "В твоём вайфае нет интернета. " else "К твоему вайфаю телефон не подключился. ") + if (ok) "Я подключил запасной." else "Мы подключили запасной."
             facts += fact
             if (c.link == Link.LIMITED) return limited().copy(spare = true)
             if (c.link == Link.FULL) return Outcome(
                 true, "Готово! Интернет работает", (facts + notes).joinToString("\n\n"),
-                if (s.wifiConnected) "В своём вайфае нет интернета, сидим на запасном." else "Свой вайфай не подключается, сидим на запасном.",
+                if (s.wifiConnected) (if (ok) "В своём вайфае нет интернета, сидим на запасном." else "В одном вайфае нет интернета, сидим на другом.") else "Свой вайфай не подключается, сидим на запасном.",
                 helper = false, tell = true, spare = true,
             )
             vpn()?.let { return it.copy(spare = true) }
             facts -= fact
         }
         did += SPARE
-        notes += "Запасной вайфай тоже пробовал, не помог."
+        notes += if (ok || !s.wifiConnected) "Запасной вайфай тоже пробовал, не помог." else "Другой вайфай тоже пробовали, не помог."
         val now = phone.look()
-        face.work(Pic.FIX, "Возвращаю твой вайфай…", "Запасной не помог, чиним дальше.", 25_000)
-        if (!phone.join()) { if (on) pick(false) } else moved(now, if (s.wifiConnected) 25_000 else 10_000)
+        face.work(Pic.FIX, "Чиню дальше…", "Другой вайфай не помог.", 25_000)
+        if (!phone.join()) { if (on) { if (s.wifiConnected) choose(true, "В этом вайфае интернета тоже нет.") else pick(false) } } else moved(now, if (s.wifiConnected) 25_000 else 10_000)
         // телефон мог сам сидеть не на той сети: тогда на своей интернет есть
-        return if (phone.look().wifiConnected) after("В одном вайфае не было интернета. Я переключил на твой.") else null
+        return if (phone.look().wifiConnected) after("В одном вайфае не было интернета. ${if (ok) "Я переключил на твой" else "Мы перешли на другой"}.") else null
     }
 
     /**
