@@ -421,6 +421,7 @@ class DoctorTest {
         assertTrue("обе сети поровну: ${q.body}", "«Dom» и «Dva»" in q.body && "Подключено" in q.body && "твой" !in q.title + q.body && "домашн" !in q.title + q.body)
         w().on(Ask.NEAR) { Act.NO }.go().let { (o, rest) -> assertTrue(o.fair().still && o.body.contains("ближе к коробочке")); assertFalse(rest) }
         w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); Act.AUTO }.go().let { (o, rest) -> assertTrue(o.fair().body.contains("и сейчас ловит слабо") && !rest) }
+        w().apply { dbm = -66 }.on(Ask.NEAR) { s = s.copy(wifiId = "51"); dbm = -67; Act.AUTO }.go().let { (o, rest) -> assertEquals("не слабо, но и не лучше", "Готово! Ловит хорошо", o.fair().title); assertTrue(rest) }
         // в другом интернета нет или он ловит ещё хуже: возвращаемся
         val b = w { full(s.wifiId != "51") }.on(Ask.NEAR) { s = s.copy(wifiId = "51", wifiChecked = false); dbm = -40; Act.AUTO }.on(Ask.NEAR_BACK) { s = s.copy(wifiId = "52", wifiChecked = true); dbm = -78; Act.AUTO }
         b.go().let { (o, rest) -> assertTrue(o.fair().title == "Вернулись на прежний вайфай" && "нет интернета" in o.body && !rest) }

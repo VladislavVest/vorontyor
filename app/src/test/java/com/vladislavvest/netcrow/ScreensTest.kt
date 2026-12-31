@@ -40,6 +40,8 @@ class ScreensTest {
     private var known = false
     private var speeds = mutableListOf<Double?>(null)
     private var joined: Boolean? = null
+    /** Каким станет сигнал, когда перейдём. */
+    private var better: Int? = null
     private var net: () -> Link = { Link.NONE }
 
     private var dbm: Int? = null
@@ -58,7 +60,7 @@ class ScreensTest {
         override fun ownVpn() = "ok"
         override fun speed() = Speed(if (speeds.size > 1) speeds.removeAt(0) else speeds[0])
         override fun homeWifi(spare: Boolean) = if (known) (if (spare) "Dva" else "Dom") to "Pass12345" else null
-        override fun join(spare: Boolean): Boolean { joined = spare; seen = seen.copy(wifiConnected = true, wifiChecked = net() == Link.FULL, wifiId = "j$spare"); return true }
+        override fun join(spare: Boolean): Boolean { joined = spare; better?.let { dbm = it }; seen = seen.copy(wifiConnected = true, wifiChecked = net() == Link.FULL, wifiId = "j$spare"); return true }
     }
 
     @Before fun clean() {
@@ -378,7 +380,7 @@ class ScreensTest {
         fun days() = (Engine.prefs.farLater - System.currentTimeMillis()) / 86_400_000.0
         assertTrue(days() < 1); Engine.farNotNow(); assertTrue(days() in 2.9..3.1); Engine.farNotNow(); assertTrue(days() in 13.9..14.1)
         Engine.prefs.farLater = 0; await(ask); shot("g_what"); press("Интернет тормозит"); await("Интернет быстрый!"); assertTrue(has(ask)); shot("g_fast")
-        press(ask); dbm = -40; await("Теперь ловит лучше", 40).let { assertEquals(false, joined); assertEquals("7", seen.vpnId) }; assertEquals("перешли удачно: счёт отказов сначала", 0, Engine.prefs.farNo)
+        better = -40; press(ask); await("Теперь ловит лучше", 40).let { assertEquals(false, joined); assertEquals("7", seen.vpnId) }; assertEquals("перешли удачно: счёт отказов сначала", 0, Engine.prefs.farNo)
         press("Всё хорошо".takeIf { has(it) } ?: "Спасибо"); if (has("Не сейчас")) press("Не сейчас"); calm(4); assertTrue(!has(ask))
     }
 

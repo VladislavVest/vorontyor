@@ -252,9 +252,11 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     private fun stay() = Outcome(true, "Ничего страшного", "Интернет есть, пользоваться можно.\n\nХочешь, чтобы вайфай ловил лучше? $CLOSER", helper = false, still = true)
 
     private fun moved(t: Try, was: Int?): Outcome {
-        better = t.dbm == null || t.dbm > WEAK_DBM && (was == null || t.dbm > was)
+        better = t.dbm == null || t.dbm > WEAK_DBM
         return if (!better) Outcome(true, "Интернет работает", "Но вайфай и сейчас ловит слабо. $CLOSER", helper = false, still = true)
         else if (t.dbm == null) Outcome(true, "Готово! Интернет работает", "Мы попробовали другой вайфай, интернет в нём есть.", helper = false)
+        // сигнал гуляет: мог поправиться ещё до перехода, тогда «лучше» было бы неправдой
+        else if (was != null && t.dbm <= was) Outcome(true, "Готово! Ловит хорошо", "Вайфай другой, интернет в нём есть.", helper = false)
         else Outcome(true, "Готово! Теперь ловит лучше", "Вайфай другой, интернет в нём есть.", helper = false)
     }
 
