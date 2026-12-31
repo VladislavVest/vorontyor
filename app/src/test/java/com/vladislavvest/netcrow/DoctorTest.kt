@@ -207,7 +207,7 @@ class DoctorTest {
     @Test fun vpnServerDied() {
         val w = World(home.copy(vpnId = "7", sim = true)) { full(!s.vpn) }.on(Ask.VPN) { Act.YES }
         val o = w.run()
-        assertTrue(o.ok && o.tell && o.title == "Обычный интернет работает" && o.body.contains("пока не откроется"))
+        assertTrue(o.ok && o.tell && o.title == "Обычный интернет работает" && o.body.contains("работает и без него"))
         assertTrue("вайфай не трогаем", w.calls.none { it.startsWith("wifi") })
         val mobile = World(Seen(sim = true, mobileData = true, mobileConnected = true, mobileChecked = true, vpnId = "7")) { full(!s.vpn) }.on(Ask.VPN) { Act.YES }
         assertTrue(mobile.run().tell && mobile.calls.isEmpty())

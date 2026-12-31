@@ -539,7 +539,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         val a = face.ask(
             Question(
                 Ask.VPN, Pic.ASK, if (s.vpnToBlame && !slow) "Интернет есть, сломался VPN" else "Можно выключить VPN?",
-                (if (slow) "Через него интернет идёт очень медленно. " else if (s.vpnToBlame) "Похоже, VPN не отвечает и никуда не пускает. Выключить его? "
+                (if (slow) "С ним интернет очень медленный. " else if (s.vpnToBlame) "Похоже, VPN не отвечает и никуда не пускает. Выключить его? "
                 else "Похоже, он мешает интернету. ") +
                     "$NO_FEAR\n\n$VPN_WINDOW",
                 yes = "Да, выключи", no = "Нет, оставь",
@@ -578,7 +578,7 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     /** Виноват VPN или нет, видно только после отключения. */
     private fun vpnResult(c: Check, slow: Boolean): Outcome? {
         if (c.link == Link.NONE) {
-            notes += (if (byHand) "VPN мы выключили." else "VPN я выключил.") + " $NO_VPN"
+            notes += (if (byHand) "VPN мы выключили." else "VPN я выключил.") + " Дело было не только в нём."
             did += VPN_OFF
             return null
         }
@@ -1082,6 +1082,6 @@ if (phone.canSave()) "1. $TOUCH большой кнопки ниже. Телеф
         const val SLOW_SAY = "Интернет очень медленный, роутер перезагружали"
         const val SPARE = "Запасной не помог."
         const val CALL = "Надо звонить провайдеру."
-        const val NO_VPN = "То, что открывалось через него, пока не откроется."
+        const val NO_VPN = "Интернет работает и без него."
     }
 }

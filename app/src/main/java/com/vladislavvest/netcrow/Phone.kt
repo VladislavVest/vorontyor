@@ -47,7 +47,7 @@ fun hello(s: Seen, net: Boolean?, self: Boolean = true): Hello {
     val mobile = s.mobileChecked && (dead || !s.wifiConnected)
     val words = s.copy(wifiChecked = !dead && s.wifiChecked).wifiWords
     return when {
-        s.vpn && s.anyNetwork && net == true -> Hello("Интернет есть", "Он идёт через VPN, сайты открываются.", fine = true)
+        s.vpn && s.anyNetwork && net == true -> Hello("Интернет есть", "VPN включён, сайты открываются.", fine = true)
         s.vpn && s.anyNetwork && net == null -> Hello(LOOKING, "Это несколько секунд. Ждать не обязательно: $GO1, и я займусь этим всерьёз.")
         s.vpn -> Hello(if (s.anyNetwork) "Сайты не открываются" else "Нет интернета?", (if (mobile) "Сейчас интернет мобильный. $words " else "") + (if (s.anyNetwork) "Включён VPN, может, дело в нём. " else "") + "$GO, и я всё проверю.")
         mobile -> Hello("Сейчас интернет мобильный", "$words Если ты дома, могу его починить. $GO.")

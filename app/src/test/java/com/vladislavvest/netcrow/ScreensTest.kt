@@ -583,9 +583,9 @@ class ScreensTest {
         for ((i, s) in listOf(Seen(), wifi, wifi.copy(vpnId = "7"), wifi.copy(wifiChecked = false), Seen(airplane = true), Seen(sim = true, mobileConnected = true, mobileChecked = true)).withIndex()) {
             seen = s; net = { Link.NONE }; launch(); assertTrue("$i: ${texts()}", has("Починить") && has("Обновить ворона") && !has("тормозит") && !has("что-то одно")); shot("93_$i"); c.pause()
         }
-        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("Он идёт через VPN"); assertTrue(!has("Починить") && has("Что-то не так?") && has("Обновить ворона")); shot("93_vpn")
+        seen = wifi.copy(vpnId = "7"); net = { Link.FULL }; launch(); await("VPN включён, сайты"); assertTrue(!has("Починить") && has("Что-то не так?") && has("Обновить ворона")); shot("93_vpn")
         // интернет пропал и вернулся, а экран открыт: кнопка меняется сама
-        seen = Seen(); await("Вайфай выключен"); assertTrue(has("Починить") && !has("Что-то не так?")); seen = wifi.copy(vpnId = "7"); await("Он идёт через VPN"); assertTrue(!has("Починить")); fixed(); shot("93_what"); press("Всё хорошо"); await("Интернет есть"); c.pause()
+        seen = Seen(); await("Вайфай выключен"); assertTrue(has("Починить") && !has("Что-то не так?")); seen = wifi.copy(vpnId = "7"); await("VPN включён, сайты"); assertTrue(!has("Починить")); fixed(); shot("93_what"); press("Всё хорошо"); await("Интернет есть"); c.pause()
         assertEquals("Проверяю интернет…", hello(seen, null).title); assertEquals("Сайты не открываются", hello(seen, false).title)
         // итог прошлой починки висит вместо главного экрана: и там кнопка появляется сразу, как только нашли
         Update.fresh = null; Engine.show(Stage.Done(Outcome(true, "Интернет работает!", "Да."), Engine.now())); launch(); assertTrue(!has("Обновить ворона")); Update.fresh = Update.Fresh("9.9.9", "https://github.com/x"); Update.onChange!!(); idle(); press("Обновить ворона"); assertTrue(has("Вышла версия 9.9.9")); press("Потом"); assertTrue(has("Интернет работает!")); Engine.prefs.updateLater = 0; c.pause()
