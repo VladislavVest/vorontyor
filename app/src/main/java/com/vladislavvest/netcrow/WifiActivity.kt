@@ -107,7 +107,7 @@ class WifiActivity : Activity() {
         if (p.spareName.isNotEmpty()) net("Запасная сеть", Setup.Item.SPARE, p.spareName, p.sparePass)
         if (p.wifiName.isNotEmpty() && p.wifiPass.isNotEmpty() || p.spareName.isNotEmpty() && p.sparePass.isNotEmpty())
             col.addView(button(look, if (shown) "Скрыть пароль" else "Показать пароль", true) { shown = !shown; build(); signal() }, full(12))
-        card().addView(label(look, 17f).apply { gravity = Gravity.START; text = "Название и пароль здесь те, что вписали вы. К какой сети телефон подключён сейчас, Android мне не говорит." })
+        card().addView(label(look, 17f).apply { gravity = Gravity.START; text = "Название и пароль здесь те, что вписаны в настройках. К какой сети телефон подключён сейчас, Android мне не говорит." })
         page(look, col, backBar(look) { finish() })
     }
 }

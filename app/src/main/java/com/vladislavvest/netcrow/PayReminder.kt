@@ -32,7 +32,7 @@ class PayReminder : BroadcastReceiver() {
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_note)
             .setContentTitle("$whenPay платить за домашний интернет")
-            .setContentText(Prefs(c).contract.let { if (it.isEmpty()) "Оплатили? Нажмите кнопку, чтобы я знал" else "Договор $it" })
+            .setContentText(Prefs(c).contract.let { if (it.isEmpty()) "Уже оплачено? Коснись «Оплатили», чтобы я знал" else "Договор $it" })
             .setContentIntent(open)
             .setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "Оплатили", intent(c, PAID)).build())

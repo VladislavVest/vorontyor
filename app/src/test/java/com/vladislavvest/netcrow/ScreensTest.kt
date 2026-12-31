@@ -128,6 +128,28 @@ class ScreensTest {
         assertTrue(Engine.report().contains("Разрешение на VPN: YES"))
     }
 
+    /** Вчерашнее «Интернет работает» не должно встречать человека, у которого интернета сегодня нет. */
+    @Test fun oldResultGivesWay() {
+        fun open(ok: Boolean, minutes: Int) {
+            Engine.prefs.p.edit().putString("result", """{"ok":$ok,"title":"Итог","body":"","sms":"","helper":false,"isp":false}""").putLong("result_at", System.currentTimeMillis() - minutes * 60_000L).commit()
+            Engine.load(ctx); launch()
+        }
+        seen = Seen(wifiOn = true, wifiConnected = true)
+        open(true, 5); assertTrue(has("Итог"))
+        open(true, 11); assertTrue("час назад было хорошо, а теперь смотрим заново", !has("Итог") && texts().contains("Починить"))
+        open(false, 60); assertTrue("неудачу помним дольше", has("Итог"))
+        open(false, 600); assertTrue(!has("Итог"))
+        seen = Seen(); open(true, 1); assertTrue("сети уже нет", !has("Итог") && texts().contains("Починить"))
+    }
+
+    /** Интернет пропал, пока висел выбор «Что не так?»: снова «Починить». */
+    @Test fun netGoesAwayWhileChoosing() {
+        seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+        launch(); await("Интернет есть"); fixed()
+        seen = Seen(wifiOn = true); net = { Link.NONE }
+        await("Вайфай не подключён"); assertTrue(texts().contains("Починить"))
+    }
+
     @Test fun backStopsAndNothingLeaks() {
         seen = Seen(wifiOn = true, wifiConnected = true, vpnId = "7")
         launch(); press("Починить"); await("Можно выключить VPN?")
@@ -163,7 +185,7 @@ class ScreensTest {
     }
 
     @Test fun soundsFollowEventsAndSilence() {
-        launch(); Sounds.last = null
+        seen = Seen(wifiOn = true, wifiConnected = true); launch(); Sounds.last = null
         fun heard(s: Stage): Snd? { Sounds.last = null; ShadowSystemClock.advanceBy(Duration.ofSeconds(3)); Engine.show(s); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)); return Sounds.last?.first }
         val work = { Stage.Work(Pic.WAIT, "t", "b", 0, 0) }
         assertEquals(Snd.START, heard(work())); assertEquals(Snd.STEP, heard(work()))

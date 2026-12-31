@@ -50,6 +50,8 @@ object Update {
     /** Когда искали в последний раз и что вышло, для настроек. */
     var last = ""
         private set
+    /** Скачано и ждёт установки: передумали или отвлеклись, второй раз качать незачем. */
+    private var ready: String? = null
     private val ui = Handler(Looper.getMainLooper())
 
     /** Ответ GitHub releases/latest. null = новее ничего нет или APK ещё не приложен. */
@@ -197,6 +199,8 @@ object Update {
         val f = fresh ?: return
         if (loading >= 0) return
         val app = c.applicationContext
+        if (ready == f.apk && file(app).exists()) try { return install(c) } catch (_: Exception) { }
+        ready = null
         loading = 0; failed = false
         onChange?.invoke()
         thread(name = "load") {
@@ -223,6 +227,7 @@ object Update {
             } catch (_: Exception) { false }
             ui.post {
                 loading = -1; failed = !ok
+                if (ok) ready = f.apk
                 onChange?.invoke()
                 if (ok) try { install(c) } catch (_: Exception) { failed = true; onChange?.invoke() }
             }

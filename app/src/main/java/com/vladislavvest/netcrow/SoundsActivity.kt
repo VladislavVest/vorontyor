@@ -52,7 +52,7 @@ class SoundsActivity : Activity() {
         )
         col.addView(label(look, 28f, true).apply { text = "Выбрать звуки" })
         col.addView(label(look, 18f).apply {
-            text = Sounds.why() ?: "Нажимай 1, 2, 3 и слушай. Какой нажат последним, тот и выбран."
+            text = Sounds.why() ?: "Коснись 1, 2 или 3 и послушай. Чего коснёшься последним, то и выбрано."
         }, full(6))
         card("Громкость", Sounds.LOUD.map { it.first }, p.loud) { p.loud = it; Sounds.play(Snd.FIXED); build(again()) }
         for (s in Snd.entries) if (s != Snd.CROW) card(s.title, listOf("1", "2", "3"), p.sound(s) - 1) {

@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private var askAt = 0L
     private var ticks = 0
     private var soundAt = 0L
+    private var lostAt = 0L
     internal var demo: ShadeDemo? = null
     private val talk by lazy { Talk.from(this) }
 
@@ -347,6 +348,10 @@ class MainActivity : Activity() {
 
     /** Итог уже на экране, а интернет вернулся: говорим об этом сами, без «Проверить ещё раз». */
     private fun guard(s: Stage.Done) {
+        // хвалились, что интернет есть, а сеть пропала: три секунды подряд, чтобы не дёргаться, пока телефон переключается
+        if (!s.o.ok || aside || Engine.phone!!.look().anyNetwork) lostAt = 0
+        else if (lostAt == 0L) lostAt = Engine.now()
+        else if (Engine.now() - lostAt >= 3_000) { lostAt = 0; return Engine.home() }
         if (s.o.ok && !s.o.needWifi || asking || Engine.now() < maxOf(askAt, s.at + 3_000)) return
         asking = true
         val phone = Engine.phone!!
@@ -390,7 +395,7 @@ class MainActivity : Activity() {
         pic(if (o.still) Pic.HELLO else if (o.ok) Pic.JOY else if (o.helper && p.helperPhone.isNotEmpty()) Pic.CALL else Pic.SAD)
         val contract = if (o.isp && p.contract.isNotEmpty()) "\n\nНомер договора: ${p.contract}" else ""
         val try1 = if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть Яндекс»." else ""
-        say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nЯ слежу: появится интернет, сразу скажу.")
+        say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nПока я открыт, я слежу: появится интернет, сразу скажу.")
 
         // всё проверили, интернет есть: теперь спрашиваем, что мешает
         val what = o.ok && o.one && !o.tell

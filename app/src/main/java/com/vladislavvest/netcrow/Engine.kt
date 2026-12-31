@@ -96,10 +96,12 @@ object Engine {
         prefs.p.edit().remove("reboot").apply()
         val saved = prefs.p.getString("result", null)
         if (saved != null) screen = Stage.Done(fromJson(saved), now())
-        else if (again.isNotEmpty() && bootCount() != boots) work { it.afterReboot(again == "site", vpnOff) }
+        // вспомнили о вороне только через полдня: спрашивать «Открылось?» уже поздно
+        else if (again.isNotEmpty() && bootCount() != boots && System.currentTimeMillis() - prefs.p.getLong("reboot_at", 0) < 3 * 3_600_000L) work { it.afterReboot(again == "site", vpnOff) }
         else if (prefs.p.getBoolean("busy", false)) {
             note("Телефон закрыл приложение посреди работы")
             prefs.p.edit().putBoolean("busy", false).apply()
+            doneAt = System.currentTimeMillis()
             screen = Stage.Done(Outcome(false, "Меня прервали", "Телефон закрыл приложение, пока я чинил. Один раз коротко коснись кнопки «Проверить ещё раз», и я начну заново.", "Нет интернета? Ворон не успел проверить."), now())
         }
         PayReminder.schedule(ctx)
@@ -227,13 +229,25 @@ object Engine {
         show(Stage.Home(now()))
     }
 
-    /** Вопрос, на который не ответили полчаса, уже никому не нужен. */
-    fun dropStale() { if (screen is Stage.Asking && now() - screen.at > 30 * 60_000) home() }
+    /**
+     * Вопрос, на который не ответили полчаса, уже никому не нужен. Итог тоже стареет: открыли ворона назавтра, интернета нет,
+     * а на экране вчерашнее «Интернет работает» и ни одной кнопки, чтобы починить.
+     */
+    fun dropStale() {
+        val s = screen
+        if (s is Stage.Asking && now() - s.at > 30 * 60_000) home()
+        if (s is Stage.Done && (kotlin.math.abs(System.currentTimeMillis() - doneAt) > (if (s.o.ok) 10 else 180) * 60_000L || s.o.ok && !phone!!.look().anyNetwork)) home()
+    }
+
+    /** Когда получен итог, по часам телефона: переживает и выгрузку приложения. */
+    private var doneAt: Long
+        get() = prefs.p.getLong("result_at", 0)
+        set(v) = prefs.p.edit().putLong("result_at", v).apply()
 
     fun consentAnswer(ok: Boolean) { hands?.consents?.offer(ok) }
 
     /** internal ради снимков экранов в тестах. */
-    internal fun show(v: Stage, from: Int = 0) { screen = v; page = from; onChange?.invoke() }
+    internal fun show(v: Stage, from: Int = 0) { if (v is Stage.Done) doneAt = System.currentTimeMillis(); screen = v; page = from; onChange?.invoke() }
 
     /** Телефон может и не пустить, тогда человек вернётся сам, как написано на экране. */
     private fun comeBack() {
@@ -299,7 +313,7 @@ object Engine {
         override fun note(s: String) = Engine.note(s)
         override fun beforeReboot(what: String, vpnOff: Boolean) {
             alive()
-            prefs.p.edit().putString("reboot", what).putBoolean("reboot_vpn", vpnOff).putInt("boots", bootCount()).commit()
+            prefs.p.edit().putString("reboot", what).putBoolean("reboot_vpn", vpnOff).putInt("boots", bootCount()).putLong("reboot_at", System.currentTimeMillis()).commit()
         }
     }
 
