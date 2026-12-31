@@ -12,6 +12,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
+private const val GOLD = 0xFFF2BE45.toInt()
+
 /** Для того, кто ставит приложение родителям. Всё необязательно. */
 class SettingsActivity : Activity() {
     private lateinit var look: Look
@@ -134,22 +136,13 @@ class SettingsActivity : Activity() {
             }, full(8))
         }, full(12))
 
-        col.addView(card("О программе").apply {
-            val v = packageManager.getPackageInfo(packageName, 0).versionName
-            addView(label(look, 19f).apply { text = "${getString(R.string.app_name)} $v\nVestimo Studio" }, full(4))
-            fun part(s: String, bold: Boolean = false, top: Int = 6) = addView(label(look, 18f, bold).apply { text = s; gravity = Gravity.START }, full(top))
-            part("${getString(R.string.app_name)} помогает, когда пропал интернет. Он для тех, кто далёк от айти и не хочет разбираться в настройках.\n\nКнопка одна: ворон сам ищет причину и чинит, что может, а остальное показывает по шагам.", top = 12)
-            part("Что умеет", true, 14)
-            for (s in listOf(
-                "замечает, что вайфай выключен, и помогает его включить", "помогает вернуться на твой вайфай или перейти на запасной", "выключает VPN, если дело в нём, но сначала спрашивает",
-                "помогает перезагрузить роутер и подсказывает, что сказать провайдеру", "проверяет, не тормозит ли интернет, и ищет почему", "разбирается, когда не открывается один сайт или программа",
-                "показывает, где дома вайфай ловит лучше", "готовит сообщение тому, кто поможет, а отправляешь его ты", "напоминает про оплату интернета",
-            )) part("•  $s")
-            part("Бесплатно и без рекламы. Всё, что ты вписал, хранится только в телефоне.", top = 14)
-            addView(label(look, 14f).apply { text = Engine.phone!!.why(); gravity = Gravity.START; alpha = .7f }, full(10))
-            addView(button(look, "Поддержать автора", false) { link("https://boosty.to/vestimo/donate") }, full(10))
-            addView(button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") }, full(8))
-        }, full(20))
+        col.addView(button(look, "О программе", false) { startActivity(Intent(this, AboutActivity::class.java)) }, full(20))
+        col.addView(button(look, "Написать отзыв", false) { link("https://t.me/vestimo_studio") }, full(8))
+        col.addView(button(look, "Поддержать автора", false) { link("https://boosty.to/vestimo/donate") }.apply {
+            // золотистая, чтобы была заметной, но не спорила с оранжевыми главными кнопками; тёмные буквы читаются на ней в любой теме
+            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000), rounded(GOLD), null)
+            setTextColor(0xFF33261B.toInt())
+        }, full(8))
         scroll = page(look, col, backBar(look) { finish() })
     }
 

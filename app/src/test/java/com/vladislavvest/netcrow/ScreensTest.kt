@@ -634,7 +634,7 @@ class ScreensTest {
 
     @Test fun settingsShowWhatIsTyped() {
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle()
-        assertEquals("пусто, так и сказано", 5, texts(s.get()).count { it.endsWith("\nне вписано") }); assertTrue(texts(s.get()).none { it.contains("Показать пароли") || it.contains("ошибся") }); assertTrue(texts(s.get()).any { it.contains("далёк от айти") }); shot("30_settings", s.get(), whole = true)
+        assertEquals("пусто, так и сказано", 5, texts(s.get()).count { it.endsWith("\nне вписано") }); assertTrue(texts(s.get()).none { it.contains("Показать пароли") || it.contains("ошибся") }); shot("30_settings", s.get(), whole = true)
         val e = Robolectric.buildActivity(PrepareActivity::class.java, Intent().putExtra(PrepareActivity.ONLY, "HOME")).setup(); idle()
         views(e.get().window.decorView).filterIsInstance<EditText>()[1].setText("01"); views(e.get().window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Запомнить" }.performClick(); idle()
         assertEquals(1, Engine.payment.day); assertTrue(texts(e.get()).any { it.contains("Каждый месяц 1-го числа.") })
@@ -654,6 +654,21 @@ class ScreensTest {
             Engine.prefs.theme = t; launch(); val again = i % 2 == 0
             Engine.show(Stage.Asking(QUESTIONS[if (again) Ask.WIFI_AGAIN else Ask.WIFI_OFF]!!, Engine.now())); idle()
             c.get().demo!!.frozen = listOf(.36f, .5f, .55f, .7f)[i]; shot("a${i + 2}_${if (again) "again" else "off"}")
+        }
+    }
+
+    /** В настройках одна кнопка «О программе», а весь рассказ на своём экране. «Поддержать автора» видно в любой теме. */
+    @Test fun aboutHasItsOwnScreen() {
+        for (t in Theme.entries) for (plain in listOf(false, true)) {
+            Engine.prefs.theme = t; Engine.prefs.plain = plain
+            val s = Robolectric.buildActivity(SettingsActivity::class.java).setup(); idle()
+            val all = views(s.get().window.decorView)
+            assertTrue(all.filterIsInstance<TextView>().none { it.text.contains("Что умеет") })
+            val sc = all.filterIsInstance<android.widget.ScrollView>().first(); sc.scrollTo(0, 99_999); idle(); shot("b0_${t.name}_$plain", s.get())
+            all.filterIsInstance<Button>().first { it.text == "Поддержать автора" }.performClick(); assertEquals("https://boosty.to/vestimo/donate", shadowOf(s.get()).nextStartedActivity.dataString)
+            all.filterIsInstance<Button>().first { it.text == "О программе" }.performClick(); assertEquals(AboutActivity::class.java.name, shadowOf(s.get()).nextStartedActivity.component?.className)
+            val a = Robolectric.buildActivity(AboutActivity::class.java).setup(); idle()
+            assertTrue(texts(a.get()).any { it.contains("Что умеет") } && texts(a.get()).any { it.contains("далёк от айти") } && texts(a.get()).any { it.contains("Vestimo Studio") }); shot("b1_${t.name}_$plain", a.get()); a.pause(); s.pause()
         }
     }
 
