@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             if (look.picture != 0) background = rounded(look.card, 26)
             contentDescription = "Настройки"
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener { if (Engine.now() - turnedAt > 600) { Sounds.play(Snd.TAP); gate() } }
+            setOnClickListener { if (Engine.now() - turnedAt > 600) { Sounds.play(Snd.TAP); startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) } }
         }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -454,16 +454,6 @@ class MainActivity : Activity() {
         add(callName(), true) { writeTo(o.sms) }
         if (Engine.prefs.helperPhone.isNotEmpty()) add(dialName(), false) { callTo("Звоним другу", Engine.prefs.helperPhone, "") }
         add("Закрыть", false) { Engine.home() }
-    }
-
-    /** Настройки за дверкой: случайно туда не попасть и ничего не сбить. */
-    private fun gate() {
-        if (Engine.prefs.self) return startActivity(Intent(this, SettingsActivity::class.java))
-        clean()
-        pic(Pic.HELLO)
-        say("Это для помощника", "Здесь настройки. Их меняет тот, кто помогает тебе с телефоном.\n\nТебе сюда не нужно: я и так всё умею.")
-        add("Вернуться к ворону", true) { shown = null; draw() }
-        add("Я помощник, открыть", false) { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 
     /** Обновление предлагаем только тогда, когда интернет есть, и тоже по шагам. */

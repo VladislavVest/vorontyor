@@ -32,6 +32,10 @@ android {
         buildConfigField("boolean", "TEST_BUILD", "$test")
         // день сборки: если часы телефона раньше, они точно сбиты
         buildConfigField("long", "BUILT", "${System.currentTimeMillis() / 86_400_000 * 86_400_000}L")
+        // ссылка «для мамы»: у тестовой и обычной сборки свои, чтобы каждая открывала свою. Страница и разрешение лежат в VladislavVest.github.io
+        val linkPath = if (probe.isNotEmpty()) "/voron/proba/" else if (test) "/voron/test/" else "/voron/"
+        manifestPlaceholders["linkPath"] = linkPath
+        buildConfigField("String", "LINK", "\"https://vladislavvest.github.io$linkPath\"")
         // откуда брать обновления; пусто = обновления выключены
         buildConfigField("String", "UPDATE_REPO", if (probe.isEmpty()) "\"VladislavVest/vorontyor\"" else "\"\"")
         resValue("string", "app_name", when (probe) { "novpn" -> "Проба А"; "android" -> "Проба Б"; "clean" -> "Проба В"; "novpn36" -> "Проба Г"; "noupdate" -> "Проба Д"; "nocopy" -> "Проба Е"; else -> appTitle })

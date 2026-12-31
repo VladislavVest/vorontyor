@@ -2,7 +2,6 @@ package com.vladislavvest.netcrow
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
@@ -39,12 +38,11 @@ class BarsView(context: Context, private val look: Look) : View(context) {
     }
 }
 
-/** «Мой вайфай»: сигнал прямо сейчас и вписанные сети с паролями. */
+/** Где вайфай ловит лучше: сигнал прямо сейчас. Сети и пароли в настройках помощника. */
 class WifiActivity : Activity() {
     private lateinit var bars: BarsView
     private lateinit var title: TextView
     private lateinit var tip: TextView
-    private var shown = false
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { signal(); ui.postDelayed(this, 1_000) }
@@ -56,7 +54,6 @@ class WifiActivity : Activity() {
         Sounds.init(this)
     }
 
-    /** Могли вернуться из правки, поэтому рисуем заново. */
     override fun onResume() { super.onResume(); build(); tick.run() }
 
     override fun onPause() { ui.removeCallbacks(tick); super.onPause() }
@@ -87,27 +84,12 @@ class WifiActivity : Activity() {
             col.addView(this, full(12))
         }
         card().apply {
-            addView(label(look, 28f, true).apply { text = "Мой вайфай" })
+            addView(label(look, 28f, true).apply { text = "Где вайфай ловит лучше" })
             bars = BarsView(this@WifiActivity, look)
             addView(bars, LinearLayout.LayoutParams(dp(150), dp(100)).apply { topMargin = dp(14); gravity = Gravity.CENTER_HORIZONTAL })
             title = label(look, 25f, true).also { addView(it, full(12)) }
             tip = label(look, 19f).also { addView(it, full(6)) }
         }
-        fun net(head: String, item: Setup.Item, name: String, pass: String) = card().apply {
-            fun line(s: String, size: Float, bold: Boolean = false, top: Int = 2) = addView(label(look, size, bold).apply { text = s; gravity = Gravity.START }, full(top))
-            line(head, 20f, true, 0)
-            if (name.isEmpty()) line("Не вписано. Впиши название и пароль, и они всегда будут под рукой.", 18f)
-            else {
-                line("Название", 17f, top = 8); line(name, 25f, true)
-                line("Пароль", 17f, top = 8); line(if (pass.isEmpty()) "без пароля" else if (shown) pass else "•".repeat(8), 25f, true)
-            }
-            addView(button(look, if (name.isEmpty()) "Вписать" else "Поправить", false) { startActivity(Intent(this@WifiActivity, PrepareActivity::class.java).putExtra(PrepareActivity.ONLY, item.name)) }, full(12))
-        }
-        net("Домашняя сеть", Setup.Item.PASS, p.wifiName, p.wifiPass)
-        if (p.spareName.isNotEmpty()) net("Запасная сеть", Setup.Item.SPARE, p.spareName, p.sparePass)
-        if (p.wifiName.isNotEmpty() && p.wifiPass.isNotEmpty() || p.spareName.isNotEmpty() && p.sparePass.isNotEmpty())
-            col.addView(button(look, if (shown) "Скрыть пароль" else "Показать пароль", true) { shown = !shown; build(); signal() }, full(12))
-        card().addView(label(look, 17f).apply { gravity = Gravity.START; text = "Название и пароль здесь те, что вписаны в настройках. К какой сети телефон подключён сейчас, Android мне не говорит." })
         page(look, col, backBar(look) { finish() })
     }
 }
