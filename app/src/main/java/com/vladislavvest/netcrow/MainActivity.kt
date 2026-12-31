@@ -381,9 +381,9 @@ class MainActivity : Activity() {
             return update()
         }
         if (offeredNear) {
-            say("Вайфай здесь ловит слабо", "Может, телефон остался на запасном, «${Engine.prefs.spareName}»?\n\nЕсли ты дома, перейдём на твой, «${Engine.prefs.wifiName}». Не выйдет, вернёмся обратно.")
+say("Вайфай тут ловит слабо", "Попробуем твой домашний, «${Engine.prefs.wifiName}»?")
             add(NEAR, true) { Engine.near() }
-            add("Не сейчас", false) { Engine.farNotNow(); shown = null; draw() }
+            add("Не надо", false) { Engine.farNotNow(); shown = null; draw() }
             return update()
         }
         val soon = Engine.payment.soon()
@@ -410,7 +410,7 @@ class MainActivity : Activity() {
         val contract = if (o.isp && p.contract.isNotEmpty()) "\n\nНомер договора: ${p.contract}" else ""
         // всё открывается, но сигнал слабый: предлагаем перейти на свой
         nearShown = weakHere(o)
-        val try1 = if (nearShown) "\n\nНо вайфай здесь ловит слабо. Может, телефон остался на запасном? Если ты дома, перейди на свой, «${p.wifiName}»."
+        val try1 = if (nearShown) "\n\nВайфай тут ловит слабо. Попробуем твой домашний, «${p.wifiName}»?"
         else if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть интернет»." else ""
         say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nПока я открыт, я слежу: появится интернет, сразу скажу.")
 
@@ -641,7 +641,7 @@ class MainActivity : Activity() {
     private fun open(what: Open) {
         val panel = Build.VERSION.SDK_INT >= 29
         Engine.awaySince = Engine.now()
-        if (what == Open.SAVE_WIFI || what == Open.SAVE_SPARE || what == Open.WIFI_LIST) (Engine.screen as? Stage.Asking)?.q?.id.let { if (it == Ask.SAVE_SPARE || it == Ask.PICK_SPARE) Engine.prefs.sparePass else Engine.prefs.wifiPass }.let { w ->
+        if (what == Open.SAVE_WIFI || what == Open.SAVE_SPARE || what == Open.WIFI_LIST) (Engine.screen as? Stage.Asking)?.q?.id.let { if (it == Ask.SAVE_SPARE || it == Ask.PICK_SPARE || it == Ask.NEAR_BACK) Engine.prefs.sparePass else Engine.prefs.wifiPass }.let { w ->
             if (BuildConfig.CAN_COPY && w.isNotEmpty()) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Пароль", w).apply {
                 // чтобы телефон не показывал пароль во всплывающей подсказке
                 description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }

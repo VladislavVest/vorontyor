@@ -404,19 +404,18 @@ class DoctorTest {
     /** Пришли от мамы домой, а телефон сидит на её вайфае с двумя палочками. Программе самой переключать нельзя, выбирает человек. */
     @Test fun leavesWeakWifi() {
         fun w(vpn: String = "", net: World.() -> Link = { full(s.wifiConnected) }) = World(home.copy(wifiId = "50", vpnId = vpn), net = net).apply { canSwitch = false; canSave = true; saved = "Dom" to "Pass12345"; spare = "Dva" to "Word12345"; dbm = -78 }
-        fun World.go() = Doctor(this, this, this).let { d -> d.near() to d.rest }
+        fun World.go() = Doctor(this, this, this).let { d -> d.near() to d.better }
         for (vpn in listOf("", "7")) {
             val a = w(vpn).on(Ask.NEAR) { s = s.copy(wifiId = "51"); dbm = -45; Act.AUTO }
-            a.go().let { (o, rest) -> assertEquals("Готово! Ты на своём вайфае", o.title); assertEquals(false, o.spare); assertEquals(0, rest) }
+            a.go().let { (o, rest) -> assertEquals("Готово! Ты на своём вайфае", o.title); assertEquals(false, o.spare); assertTrue(rest) }
             assertEquals("VPN не трогали", vpn, a.s.vpnId); assertEquals(listOf(Ask.NEAR), a.asked)
         }
-        w().on(Ask.NEAR) { Act.YES }.go().let { (o, rest) -> assertTrue(o.ok && o.still && o.title.contains("уже на своём")); assertEquals(168, rest) }
-        w().on(Ask.NEAR) { Act.NO }.go().let { (o, rest) -> assertEquals("Остались на прежнем вайфае", o.title); assertEquals(20, rest) }
+        w().on(Ask.NEAR) { Act.NO }.go().let { (o, rest) -> assertTrue(o.ok && o.still && o.body.contains("ближе к коробочке")); assertFalse(rest) }
         w().on(Ask.NEAR) { s = s.copy(wifiId = "51"); Act.AUTO }.go().let { (o, _) -> assertTrue(o.body.contains("и сейчас ловит слабо") && o.spare == null) }
         // в своём интернета нет: возвращаемся
-        val b = w { full(s.wifiId != "51") }.on(Ask.NEAR) { s = s.copy(wifiId = "51", wifiChecked = false); Act.AUTO }.on(Ask.PICK_SPARE) { s = s.copy(wifiId = "52", wifiChecked = true); Act.AUTO }
+        val b = w { full(s.wifiId != "51") }.on(Ask.NEAR) { s = s.copy(wifiId = "51", wifiChecked = false); Act.AUTO }.on(Ask.NEAR_BACK) { s = s.copy(wifiId = "52", wifiChecked = true); Act.AUTO }
         b.go().let { (o, _) -> assertTrue(o.ok && o.spare == true && o.body.startsWith("Мы вернули")) }
-        assertEquals(listOf(Ask.NEAR, Ask.PICK_SPARE), b.asked)
+        assertEquals(listOf(Ask.NEAR, Ask.NEAR_BACK), b.asked)
         // старый Android: переключает сам
         val c = two(home, home) { on = true; s = home.copy(wifiId = "50") }.apply { dbm = -40 }
         c.go().let { (o, _) -> assertTrue(o.spare == false && !c.on && c.asked.isEmpty()) }
@@ -548,7 +547,7 @@ class DoctorTest {
                 when (a) {
                     Ask.ONE_KIND -> if (b()) Act.YES else Act.THIRD
                     Ask.RED_LAMP -> listOf(Act.YES, Act.NO, Act.THIRD)[r.nextInt(3)]
-                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.WIFI_AGAIN, Ask.WIFI_OFF, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.NEAR, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
+                    Ask.CLOCK, Ask.PLANE, Ask.WIFI_ON, Ask.WIFI_AGAIN, Ask.WIFI_OFF, Ask.VPN_BY_HAND, Ask.DNS, Ask.PORTAL, Ask.NEAR, Ask.NEAR_BACK, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE, Ask.MOBILE -> if (b()) Act.NO else {
                         s = when (a) {
                             Ask.CLOCK -> { clockBad = false; s }
                             Ask.PLANE -> s.copy(airplane = false)
@@ -558,7 +557,7 @@ class DoctorTest {
                             Ask.VPN_BY_HAND -> s.copy(vpnId = "")
                             Ask.DNS -> s.copy(ownDns = false)
                             Ask.PORTAL -> s.copy(portal = false, wifiChecked = true)
-                            Ask.NEAR, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE -> s.copy(wifiConnected = true, wifiId = "p$a")
+                            Ask.NEAR, Ask.NEAR_BACK, Ask.PICK_WIFI, Ask.PICK_SPARE, Ask.SAVE_WIFI, Ask.SAVE_SPARE -> s.copy(wifiConnected = true, wifiId = "p$a")
                             else -> s.copy(mobileData = true)
                         }
                         Act.AUTO

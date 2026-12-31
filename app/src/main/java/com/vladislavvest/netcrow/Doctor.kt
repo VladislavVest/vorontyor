@@ -8,7 +8,7 @@ enum class Act { YES, NO, THIRD, AUTO }
 
 enum class Open { CLOCK, AIRPLANE, WIFI, WIFI_LIST, SAVE_WIFI, SAVE_SPARE, VPN, DNS, PORTAL, MOBILE }
 
-enum class Ask { NEAR, CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, WIFI_AGAIN, WIFI_OFF, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, SAVE_WIFI, SAVE_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
+enum class Ask { NEAR, NEAR_BACK, CLOCK, ONE_KIND, ONE_AFTER_VPN, ONE_APP, ONE_SITE, ONE_REBOOT, ONE_AFTER_REBOOT, PLANE, WIFI_ON, WIFI_AGAIN, WIFI_OFF, VPN, VPN_BY_HAND, DNS, PORTAL, AT_HOME, LIGHT, RED_LAMP, CABLES, PLUG, ROUTER, RED_AGAIN, PICK_WIFI, PICK_SPARE, SAVE_WIFI, SAVE_SPARE, MONEY, MOBILE, SLOW_MOBILE, SLOW_NEAR, SLOW_WINDOW }
 
 /** С этой скорости, в мегабитах, видео идёт без остановок, а ниже второй и страницы открываются еле-еле. */
 const val FAST = 8.0
@@ -179,33 +179,24 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
         )
     }
 
-    /** Через сколько часов снова можно предложить свой вайфай: 0 = когда угодно. */
-    var rest = 20
+    /** Перешли на свой вайфай, и ловит он хорошо. Нет, значит, предлагать снова не спешим. */
+    var better = false
         private set
 
     /**
-     * Интернет есть, но вайфай ловит слабо, а вписаны и свой, и запасной: переходим на свой. К какому подключён телефон, он не говорит,
-     * поэтому человек может ответить «Я уже на нём». В своём нет интернета: возвращаем запасной.
+     * Интернет есть, но вайфай ловит слабо, а вписаны и свой, и запасной: переходим на свой. К какому подключён телефон, он не говорит.
+     * В своём нет интернета: возвращаем прежний.
      */
     fun near(): Outcome {
         val s = phone.look()
         if (!s.wifiConnected || phone.homeWifi() == null) return run()
-        val was = phone.signal()
-        face.note("Вайфай ловит слабо, ${was ?: "?"} дБм: переходим на свой")
+        face.note("Вайфай ловит слабо, ${phone.signal() ?: "?"} дБм: переходим на свой")
         face.work(Pic.FIX, "Перехожу на твой вайфай…", "Интернет пропадёт на минуту, так и надо.", 30_000)
         wifiOnly = true; spareTried = true
         val ok = phone.join()
-        val said = if (ok) null else nearAsk(s)
-        val on = if (ok) moved(s, 25_000) else said == Act.AUTO
-        if (said == Act.YES) {
-            rest = 7 * 24
-            return Outcome(
-                true, "Ты уже на своём вайфае", "Просто коробочка с рожками далеко, и стены глушат сигнал. Подойди к ней ближе, и станет быстрее.",
-                "Интернет есть, но домашний вайфай ловит слабо.", helper = false, tell = true, still = true,
-            )
-        }
-        if (!on) return if (check(5_000).link == Link.NONE) run() else Outcome(
-            true, "Остались на прежнем вайфае", "Перейти не вышло, но интернет есть. Если ты не дома, так и должно быть.", helper = false, still = true,
+        // уже на своём и просто далеко от коробочки: сюда же, и совет тот же
+        if (if (ok) !moved(s, 25_000) else !choose(false)) return if (check(5_000).link == Link.NONE) run() else Outcome(
+            true, "Ничего страшного", "Интернет есть, пользоваться можно.\n\nХочешь, чтобы вайфай ловил лучше? Подойди ближе к коробочке с рожками.", helper = false, still = true,
         )
         face.work(Pic.WAIT, "Подключился!", "Проверяю интернет.", 25_000)
         // VPN после смены сети просыпается не сразу
@@ -214,27 +205,31 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
             val now = phone.signal()
             face.note("Перешли, теперь ${now ?: "?"} дБм")
             if (now != null && now <= WEAK_DBM) return Outcome(true, "Интернет работает", "Но вайфай и сейчас ловит слабо. Подойди ближе к коробочке с рожками.", helper = false, still = true)
-            rest = 0
+            better = true
             return Outcome(true, "Готово! Ты на своём вайфае", "Интернет в нём есть${if (now == null) "" else ", и ловит он теперь хорошо"}.", helper = false, spare = false)
         }
-        face.work(Pic.FIX, "Возвращаю запасной вайфай…", "В твоём сейчас нет интернета.", 40_000)
+        face.work(Pic.FIX, "Возвращаю прежний вайфай…", "В твоём домашнем сейчас нет интернета.", 40_000)
         val here = phone.look()
-        if (if (ok && phone.join(true)) !moved(here, 25_000) else !pick(true, straight = true)) return run()
+        if (if (ok && phone.join(true)) !moved(here, 25_000) else !choose(true)) return run()
         if (check(if (s.vpn) 25_000 else 12_000).link == Link.NONE) return run()
-        return Outcome(true, "Твой вайфай пока без интернета", "${if (ok) "Я вернул" else "Мы вернули"} запасной, через него всё работает.", helper = false, spare = true)
+        return Outcome(true, "Твой вайфай пока без интернета", "${if (ok) "Я вернул" else "Мы вернули"} прежний, через него всё работает.", helper = false, spare = true)
     }
 
-    private fun nearAsk(was: Seen): Act {
-        val (name, pass) = phone.homeWifi()!!
+    /** Сеть телефон уже знает: достаточно коснуться её в списке. Всё, что бывает не так, на запасном экране. */
+    private fun choose(back: Boolean): Boolean {
+        val was = phone.look()
+        val (name, pass) = phone.homeWifi(back) ?: return false
         return face.ask(
             Question(
-                Ask.NEAR, Pic.ASK, "Перейдём на твой вайфай",
-                "1. $TOUCH большой кнопки ниже. Откроется список.\n2. Найди там «$name» и коснись его.\n" +
-                    (if (pass.isEmpty()) "" else "3. Спросит пароль? Я его скопировал: подержи палец в пустой строке и коснись «Вставить».\n") +
-                    "\nУже подключено к «$name»? Тогда коснись «Я уже на нём».",
-                yes = "Я уже на нём", no = "Не получается", open = "Открыть список" to Open.WIFI_LIST,
+                if (back) Ask.NEAR_BACK else Ask.NEAR, Pic.ASK, if (back) "Вернёмся на прежний вайфай" else "Перейдём на твой вайфай",
+                (if (back) "В твоём домашнем сейчас нет интернета.\n\n" else "") + "1. $TOUCH большой кнопки ниже. Откроется список.\n2. Найди в нём «$name».\n3. $TOUCH этого слова.\n4. Вернись ко мне, я проверю.",
+                no = "Не получается", open = "Открыть список" to Open.WIFI_LIST,
+                help = "Нет «$name» в списке? Значит, здесь он не ловит. Ничего не трогай.\n\n" +
+                    "Под «$name» уже написано «Подключено»? Значит, всё сделано.\n\n" +
+                    (if (pass.isEmpty()) "" else "Телефон просит пароль? Подержи палец в пустой строке и коснись «Вставить», я его скопировал. Или впиши точь-в-точь:\n\n$pass\n\n") +
+                    "Не вышло? Коснись «Всё равно не получается», ничего не сломается.",
             ),
-        ) { moved(was, 0) }
+        ) { moved(was, 0) } == Act.AUTO
     }
 
     /** Телефон ушёл с прежней сети на другую. */
@@ -885,10 +880,10 @@ class Doctor(private val phone: Phone, private val face: Face, private val bill:
     }
 
     /** Сеть выбирает человек, а ворон показывает название и пароль. true = телефон на неё перешёл. */
-    private fun pick(spare: Boolean, straight: Boolean = false): Boolean {
+    private fun pick(spare: Boolean): Boolean {
         if (!spare && mainPicked) return false
         if (!spare) mainPicked = true
-        if (!straight && phone.canSave() && save(spare)) return true
+        if (phone.canSave() && save(spare)) return true
         val was = phone.look()
         val (name, pass) = phone.homeWifi(spare) ?: ("" to "")
         val list = "Прочитай до конца, потом делай:\n\n" +

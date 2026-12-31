@@ -127,10 +127,16 @@ object Engine {
     /** Вписаны и свой вайфай, и запасной, а сигнал слабый: может, телефон остался на запасном. Предлагаем нечасто. */
     fun far() = weak.yes && System.currentTimeMillis() >= prefs.farLater
 
-    fun farNotNow() { prefs.farLater = System.currentTimeMillis() + 20 * 3_600_000L; note("Перейти на свой вайфай: не сейчас") }
+    /** С каждым отказом молчим дольше: сутки, три дня, две недели. Кто дома, но далеко от коробочки, скоро перестанет это видеть. */
+    fun farNotNow() {
+        val n = prefs.farNo
+        prefs.farNo = n + 1
+        prefs.farLater = System.currentTimeMillis() + listOf(20L, 72L, 336L)[minOf(n, 2)] * 3_600_000L
+        note("Перейти на свой вайфай: не надо, отказ ${n + 1}")
+    }
 
     /** Со слабого вайфая на свой. */
-    fun near() = work { d -> d.near().also { prefs.farLater = if (d.rest == 0) 0 else System.currentTimeMillis() + d.rest * 3_600_000L } }
+    fun near() = work { d -> d.near().also { if (d.better) { prefs.farLater = 0; prefs.farNo = 0 } else farNotNow() } }
 
     fun notNow() { prefs.askMain = BackHome.tomorrow(); BackHome.schedule(ctx); note("Вернуться на свой вайфай: не сейчас") }
 

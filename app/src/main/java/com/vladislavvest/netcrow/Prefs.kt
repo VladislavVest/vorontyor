@@ -28,6 +28,10 @@ class Prefs(val p: SharedPreferences) {
     var farLater: Long
         get() = p.getLong("far_later", 0)
         set(v) = p.edit().putLong("far_later", v).apply()
+    /** Сколько раз подряд от этого отказались. */
+    var farNo: Int
+        get() = p.getInt("far_no", 0)
+        set(v) = p.edit().putInt("far_no", v).apply()
     var theme: Theme
         get() = Theme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: Theme.AUTO
         set(v) = p.edit().putString("theme", v.name).apply()
