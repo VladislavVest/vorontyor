@@ -245,7 +245,8 @@ class MainActivity : Activity() {
         if (s === shown) return
         shown?.let { sound(it, s) }
         shown = s
-        bubble.visibility = View.GONE
+        // главный экран перерисовался, потому что сеть проверилась: сказанное не прячем
+        if (spoken !== s) bubble.visibility = View.GONE
         buttons.removeAllViews()
         step.visibility = View.GONE
         aside = false
@@ -394,7 +395,7 @@ class MainActivity : Activity() {
         val p = Engine.prefs
         pic(if (o.still) Pic.HELLO else if (o.ok) Pic.JOY else if (o.helper && p.helperPhone.isNotEmpty()) Pic.CALL else Pic.SAD)
         val contract = if (o.isp && p.contract.isNotEmpty()) "\n\nНомер договора: ${p.contract}" else ""
-        val try1 = if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть Яндекс»." else ""
+        val try1 = if (o.ok && !o.one && !o.tell) "\n\nХочешь убедиться? Один раз коротко коснись кнопки «Открыть интернет»." else ""
         say(o.title, o.body + try1 + contract + if (o.ok || o.isp) "" else "\n\nПока я открыт, я слежу: появится интернет, сразу скажу.")
 
         // всё проверили, интернет есть: теперь спрашиваем, что мешает
@@ -407,9 +408,9 @@ class MainActivity : Activity() {
             add("Всё хорошо", !o.wifi) { Engine.home() }
             update()
         } else if (o.ok) {
-            // чтобы человек сам убедился; Яндекс открывается и без VPN
-            if (!o.still) add("Открыть Яндекс", true) { yandex() }
-            add(if (o.still) "Понятно" else "Спасибо", o.still) { Engine.home() }
+            // чтобы человек сам убедился; эта страница открывается и без VPN
+            if (!o.still) add("Открыть интернет", true) { internet() }
+            if (o.still) add("Понятно", true) { Engine.home() } else add("Спасибо", false) { welcome(o) }
             if (o.spare == true) add(OWN, false) { Engine.main(true) }
             if (o.one) add(ONE, false) { Engine.one() }
             // медленно и по вайфаю: пусть найдёт место, где ловит лучше
@@ -444,7 +445,32 @@ class MainActivity : Activity() {
         else SpannableString("$what\n$n").apply { setSpan(RelativeSizeSpan(.8f), what.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
     }
 
-    private fun yandex() { go(Intent(Intent.ACTION_VIEW, Uri.parse("https://ya.ru"))) }
+    /** На «Спасибо» ворон каждый раз отвечает по-новому. Про отзыв и совет другу иногда, чтобы не надоесть. */
+    private fun welcome(o: Outcome) {
+        val word = talk.welcome(o.made.isNotEmpty() || o.tell)
+        when (Thanks.next(Engine.prefs.p)) {
+            Thanks.REVIEW -> favour(word, "Если не трудно, напиши отзыв: что понравилось, а что было непонятно. Так я стану лучше.\n\nОткроется чат, где отвечает мой автор.", "Написать отзыв", Thanks.REVIEW) {
+                go(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/vestimo_studio")))
+            }
+            Thanks.FRIEND -> favour(word, "Есть друг, у которого тоже пропадает интернет? Посоветуй ему меня, я бесплатный.\n\nТелефон спросит, кому отправить ссылку.", "Посоветовать другу", Thanks.FRIEND) {
+                go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Это ворон ${getString(R.string.app_name)}. Когда пропадает интернет, он помогает его вернуть. Бесплатно и без рекламы:\nhttps://github.com/VladislavVest/vorontyor/releases/latest"), "Кому отправить"))
+            }
+            null -> { Engine.home(); speak(word); crow.poke() }
+        }
+    }
+
+    private fun favour(word: String, ask: String, name: String, what: Thanks, act: () -> Boolean) {
+        clean()
+        pic(Pic.JOY)
+        say(word, ask)
+        add(name, true) { if (act()) { what.done(Engine.prefs.p); Engine.home() } }
+        add("Не сейчас", false) { Engine.home() }
+    }
+
+    private var spoken: Stage? = null
+    private fun speak(s: String) { spoken = Engine.screen; bubble.text = s; bubble.visibility = View.VISIBLE }
+
+    private fun internet() { go(Intent(Intent.ACTION_VIEW, Uri.parse("https://ya.ru"))) }
 
     /** Интернет есть, но человек недоволен: просто даём позвать помощника. */
     private fun help(o: Outcome) {
@@ -576,8 +602,7 @@ class MainActivity : Activity() {
         val s = Engine.screen
         if (s !is Stage.Home && s !is Stage.Done) return
         Sounds.play(Snd.CROW)
-        bubble.text = talk.next(crow.poke())
-        bubble.visibility = View.VISIBLE
+        speak(talk.next(crow.poke()))
     }
 
     private fun time() {

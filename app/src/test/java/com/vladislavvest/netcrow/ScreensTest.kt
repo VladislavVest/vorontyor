@@ -122,13 +122,13 @@ class ScreensTest {
         await("Обычный интернет работает")
         assertTrue(has("Сломался VPN"))
         assertTrue(texts().contains("Написать другу")); shot("51_vpn")
-        press("Открыть Яндекс")
+        press("Открыть интернет")
         assertEquals("https://ya.ru", shadowOf(c.get()).nextStartedActivity.dataString)
         // итог переживает и закрытое окно, и выгрузку
         c.pause().stop().destroy()
         Engine.load(ctx); launch()
         assertTrue(has("Сломался VPN"))
-        press("Спасибо")
+        press("Спасибо"); assertTrue(texts().containsAll(listOf("Написать отзыв", "Не сейчас"))); shot("f_review"); press("Не сейчас")
         assertTrue(texts().contains("Починить"))
         assertTrue(Engine.report().contains("Разрешение на VPN: YES"))
     }
@@ -240,7 +240,7 @@ class ScreensTest {
         assertTrue("интернета ещё нет", has("Сам не справился"))
         net = { Link.FULL }
         await("Готово! Интернет работает", 30)
-        assertEquals("Открыть Яндекс", views(c.get().window.decorView).filterIsInstance<Button>().first { it.isShown && it.text.toString() !in listOf("Шаг назад", "Подсказки") }.text)
+        assertEquals("Открыть интернет", views(c.get().window.decorView).filterIsInstance<Button>().first { it.isShown && it.text.toString() !in listOf("Шаг назад", "Подсказки") }.text)
         shot("62_back")
         // чиним вайфай, а сайты и так открываются через мобильный: рано радоваться
         seen = Seen(wifiOn = true, sim = true, mobileConnected = true, mobileChecked = true)
@@ -400,10 +400,32 @@ class ScreensTest {
         }
     }
 
+    /** «Спасибо»: каждый раз другой ответ, а просьба только в первый раз и в каждый четвёртый. */
+    @Test fun thanksIsAnswered() {
+        val words = HashSet<String>(); val asked = ArrayList<Int>()
+        for (n in 0..8) {
+            seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }
+            Engine.show(Stage.Done(Outcome(true, "Готово! Интернет работает", "", made = "Мы его включили."), Engine.now())); launch(); press("Спасибо")
+            if (has("Не сейчас")) {
+                asked += n; shot("f_ask_$n")
+                if (n == 0) press("Не сейчас") else if (n == 4) {
+                    press("Посоветовать другу"); val i = shadowOf(c.get()).nextStartedActivity; assertEquals(Intent.ACTION_CHOOSER, i.action)
+                    assertTrue(i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.getStringExtra(Intent.EXTRA_TEXT)!!.endsWith("releases/latest"))
+                } else { press("Написать отзыв"); assertEquals("https://t.me/vestimo_studio", shadowOf(c.get()).nextStartedActivity.dataString) }
+            } else {
+                await("Интернет есть"); val b = texts().first { t -> listOf("Рад", "Обращайся", "пожалуйста", "Кар!", "Не за что", "Приятно", "Пожалуйста").any { it in t } }
+                words += b; shot("f_thanks_$n")
+            }
+            assertTrue(Engine.screen is Stage.Home)
+        }
+        assertEquals(listOf(0, 4, 8), asked); assertEquals("без повторов", 6, words.size)
+        assertEquals(null, List(8) { Thanks.next(Engine.prefs.p) }.firstOrNull { it != null })
+    }
+
     @Test fun slowOnScreen() {
         seen = Seen(wifiOn = true, wifiConnected = true, wifiChecked = true); net = { Link.FULL }; speeds = mutableListOf(1.0, 30.0)
         launch(); await("Интернет есть"); shot("96_home_buttons"); fixed(); press("Интернет тормозит"); await("Подойди к коробочке"); shot("96_slow_near"); press("Готово, я рядом"); await("Стало быстрее!"); shot("96_slow_done")
-        press("Спасибо"); await("Интернет есть"); speeds = mutableListOf(1.0, 1.0); fixed(); press("Интернет тормозит"); await("Подойди к коробочке"); press("Готово, я рядом"); await("Выключим и включим"); press("Не могу"); await("Быстрее пока не стало"); shot("96_slow_bad"); assertTrue(!has("Открыть Яндекс"))
+        press("Спасибо"); press("Не сейчас"); await("Интернет есть"); speeds = mutableListOf(1.0, 1.0); fixed(); press("Интернет тормозит"); await("Подойди к коробочке"); press("Готово, я рядом"); await("Выключим и включим"); press("Не могу"); await("Быстрее пока не стало"); shot("96_slow_bad"); assertTrue(!has("Открыть интернет"))
         press("Где вайфай ловит лучше"); assertEquals(WifiActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component!!.className)
     }
 
